@@ -123,7 +123,9 @@ agentia-site / deploy.yml
 https://agentia-site.pages.dev
 ```
 
-`deploy.yml` 的四个触发面：本仓 push、`repository_dispatch`、`workflow_dispatch`、每 6 小时定时（兜底：源仓没配 token 也不会漏，最多晚 6 小时）。
+`deploy.yml` 的四个触发面：本仓 push、`repository_dispatch`、`workflow_dispatch`、**每小时**定时（兜底：源仓没配 dispatch token 也不会漏）。
+
+四个仓都是 public，所以构建时源仓直接 `git clone`，**不需要任何 GitHub PAT**；要配的只有 Cloudflare 两个 secret。
 
 **构建戳**把「这一版来自哪三个提交、哪份内容」写进 `robots.txt` 与首页注释：
 
@@ -138,28 +140,25 @@ https://agentia-site.pages.dev
 
 | 配在哪 | 名字 | 用途 |
 |---|---|---|
-| `agentia-site` | `SOURCES_TOKEN` | 读三个源仓（`agentia-service` 是 private，`GITHUB_TOKEN` 读不到）——fine-grained PAT，三个仓 `Contents: Read` |
-| `agentia-site` | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | 发布到 Pages（与 agentia 官网同一个账号） |
-| 三个源仓各一份 | `SITE_DISPATCH_TOKEN` | 触发 agentia-site 的 `repository_dispatch` —— fine-grained PAT，只勾 `agentia-site`，`Contents: Read and write` |
+| `agentia-site` | `CLOUDFLARE_API_TOKEN` | 发布到 Pages（与 agentia 官网同一个账号） |
+| `agentia-site` | `CLOUDFLARE_ACCOUNT_ID` | 同上（`0e8bde303a6a049518fa8bfc308a237a`） |
+| 三个源仓各一份（可选） | `SITE_DISPATCH_TOKEN` | 让源仓 push 后**立刻**触发官网重建；不配就靠每小时定时 |
 
 没配 `SITE_DISPATCH_TOKEN` 的仓，`notify-site` 只打一条 notice 就跳过，不会把 CI 弄红；官网靠 6 小时定时兜底。
 
 ### 首次上线顺序
 
 ```bash
-# 1. 建仓并推送（本仓）
-git remote add origin git@github.com:migoric/agentia-site.git && git push -u origin main
+# 1. 配 Cloudflare 的 secret（PAT 在 dash.cloudflare.com → My Profile → API Tokens 建，
+#    template 选「Edit Cloudflare Workers」或自建带 Pages:Edit 权限）
+gh secret set CLOUDFLARE_API_TOKEN --repo migoric/agentia-site
+gh secret set CLOUDFLARE_ACCOUNT_ID --repo migoric/agentia-site --body 0e8bde303a6a049518fa8bfc308a237a
 
-# 2. 建 Pages 项目（只需一次）
-npx wrangler pages project create agentia-site
-
-# 3. 在 GitHub 上配好上表的 secret（先在 Settings → Developer settings 建两个 PAT）
-
-# 4. 手动跑一次部署 workflow（没有 dispatch 也能发）
+# 2. 跑一次部署（Pages 项目由 workflow 自己建，不用预先创建）
 gh workflow run deploy --repo migoric/agentia-site
 ```
 
-之后：改三个源仓的文档 → `notify-site` 触发 → 官网自动重建发布；改本仓模板/文案 → push 即发。
+之后：改三个源仓的文档 → 有 token 则 `notify-site` 立刻触发，没有则最多 1 小时后自动重建；改本仓模板/文案 → push 即发。
 
 ## 刻意不做
 

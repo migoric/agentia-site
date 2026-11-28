@@ -3,11 +3,12 @@ name: deploy
 # 触发面：
 # ① push main           —— 本仓改了模板 / 文案
 # ② repository_dispatch —— 三个源仓 push 后由各自的 notify-site 触发（最快）
-# ③ schedule             —— 兜底：源仓没配 token 也不会漏，最多晚 6 小时
+# ③ schedule             —— 兜底：源仓没配 dispatch token 也不会漏，最多晚 1 小时
 # ④ workflow_dispatch    —— 手动重发
 #
-# 构建需要四个仓同级：本仓 + agentia / agentia-harness / agentia-service，
-# 全部 checkout 到 workspace，再用 SIBLINGS_ROOT 指过去（本地是直接同级）。
+# 构建需要四个仓同级：本仓 + agentia / agentia-harness / agentia-service。
+# 四个仓都是 public，源仓直接 git clone（不需要任何 PAT）。
+# 需要的 secret 只有 Cloudflare 两个。
 
 on:
   push:
@@ -16,7 +17,7 @@ on:
     types: [docs-changed]
   workflow_dispatch:
   schedule:
-    - cron: '23 */6 * * *'
+    - cron: '23 * * * *'
 
 permissions:
   contents: read
@@ -31,14 +32,12 @@ jobs:
     steps:
       - name: 检查必要 secret
         env:
-          SOURCES: ${{ secrets.SOURCES_TOKEN }}
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           # 注意：不能写 `[ -z "$X" ] && missing=...` —— bash 在 set -e 下遇到
           # 「条件为假因此整条 && 返回 1」会直接退出，secret 配好了反而红。
           missing=""
-          if [ -z "$SOURCES" ]; then missing="$missing SOURCES_TOKEN"; fi
           if [ -z "$CF_TOKEN" ]; then missing="$missing CLOUDFLARE_API_TOKEN"; fi
           if [ -z "$CF_ACCOUNT" ]; then missing="$missing CLOUDFLARE_ACCOUNT_ID"; fi
           if [ -n "$missing" ]; then
@@ -51,26 +50,14 @@ jobs:
         with:
           path: agentia-site
 
-      - name: Checkout agentia
-        uses: actions/checkout@v4
-        with:
-          repository: migoric/agentia
-          path: agentia
-          token: ${{ secrets.SOURCES_TOKEN }}
-
-      - name: Checkout agentia-harness
-        uses: actions/checkout@v4
-        with:
-          repository: migoric/agentia-harness
-          path: agentia-harness
-          token: ${{ secrets.SOURCES_TOKEN }}
-
-      - name: Checkout agentia-service（private，靠 SOURCES_TOKEN）
-        uses: actions/checkout@v4
-        with:
-          repository: migoric/agentia-service
-          path: agentia-service
-          token: ${{ secrets.SOURCES_TOKEN }}
+      - name: Checkout 三个源仓（public，无需 token）
+        run: |
+          for repo in agentia agentia-harness agentia-service; do
+            git clone --depth 1 "https://github.com/migoric/${repo}.git" "${repo}"
+          done
+          for repo in agentia agentia-harness agentia-service; do
+            printf '%-18s %s\n' "$repo" "$(git -C "$repo" rev-parse --short=7 HEAD)"
+          done
 
       - uses: actions/setup-node@v4
         with:
@@ -98,6 +85,19 @@ jobs:
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             echo "内容没变，跳过发布"
+          fi
+
+      - name: 确保 Pages 项目存在（幂等）
+        if: steps.decide.outputs.deploy == 'true'
+        working-directory: agentia-site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if npx --yes wrangler@4.131.0 pages project list 2>/dev/null | grep -qw agentia-site; then
+            echo "项目已存在"
+          else
+            npx --yes wrangler@4.131.0 pages project create agentia-site --production-branch main
           fi
 
       - name: 发布到 Cloudflare Pages
