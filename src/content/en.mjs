@@ -46,6 +46,9 @@ export const en = {
     enter: 'Open',
     backHome: 'Back to home',
     home: 'Home',
+    toc: 'On this page',
+    source: 'View source on GitHub',
+    chinese: 'Chinese',
   },
 
   home: {
@@ -236,8 +239,8 @@ export const en = {
   docs: {
     kicker: 'Docs',
     title: 'Doc map',
-    lede: 'Each repo keeps exactly one copy of its docs. This page only gives entry points and titles — titles are read at build time, never copied by hand.',
-    note: 'Links open the original on GitHub; the file column is the path inside that repo.',
+    lede: 'Each repo keeps exactly one copy of its docs. This page lists them by repo, and every link opens the page rendered on this site — read from the repo Markdown at build time, with titles and tables of contents computed, never copied.',
+    note: 'Every page is rendered from the repos’ Markdown at build time — titles and tables of contents are computed, never copied. The docs themselves are written in Chinese; each page links to the original on GitHub.',
     docCountLabel: (n) => `${n} files`,
   },
 

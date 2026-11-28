@@ -30,7 +30,7 @@ const sectionHead = (kicker, heading, lede) => `      <div class="section-head">
         ${lede ? `<p class="lede">${esc(lede)}</p>` : ''}
       </div>`;
 
-function layout({ t, css, pageId, navKey, langHref, title, description, body, canonical, alternates, build, layers }) {
+function layout({ t, css, pageId, navKey, langHref, hideLangSwitch, title, description, body, canonical, alternates, build, layers }) {
   const nav = [
     { id: '', label: t.labels.home, href: pagePath(t.prefix, '') },
     { id: 'ecosystem', label: t.nav.ecosystem, href: pagePath(t.prefix, 'ecosystem') },
@@ -71,7 +71,7 @@ ${css}</style>
       <nav class="nav" aria-label="primary">
         ${navHtml}
         <a class="nav-ext" href="https://github.com/migoric/agentia-site" rel="noopener">${esc(t.github)}<span aria-hidden="true"> ↗</span></a>
-        <a class="nav-lang" href="${esc(langHref)}" hreflang="${esc(t.otherHtmlLang)}" lang="${esc(t.otherHtmlLang)}" title="${esc(t.otherLangHint)}">${esc(t.otherLangLabel)}</a>
+        ${hideLangSwitch ? '' : `<a class="nav-lang" href="${esc(langHref)}" hreflang="${esc(t.otherHtmlLang)}" lang="${esc(t.otherHtmlLang)}" title="${esc(t.otherLangHint)}">${esc(t.otherLangLabel)}</a>`}
       </nav>
     </div>
   </header>
@@ -279,12 +279,7 @@ function projectPage({ t, layer }) {
   const installLabel = layer.private ? t.labels.acquire : t.labels.install;
 
   const docs = layer.docsFiles
-    .map(
-      (doc) => `            <tr>
-              <td><a class="mono" href="${esc(doc.url)}" rel="noopener">${esc(doc.path)}</a></td>
-              <td>${esc(doc.title)}</td>
-            </tr>`,
-    )
+    .map((doc) => `            <li><a href="${esc(doc.path)}">${esc(doc.title)}</a></li>`)
     .join('\n');
 
   const ext = [
@@ -330,13 +325,9 @@ ${codeBlock(layer.install)}
 
     <section class="wrap section">
 ${sectionHead(copy.role, t.labels.docs, '')}
-      <div class="table-wrap">
-        <table class="table">
-          <tbody>
+      <ul class="doc-links">
 ${docs}
-          </tbody>
-        </table>
-      </div>
+      </ul>
     </section>`;
 }
 
@@ -384,8 +375,7 @@ function docsPage({ t, layers }) {
       const rows = layer.docsFiles
         .map(
           (doc) => `              <tr>
-                <td><a class="mono" href="${esc(doc.url)}" rel="noopener">${esc(doc.path)}</a></td>
-                <td>${esc(doc.title)}</td>
+                <td><a href="${esc(doc.path)}">${esc(doc.title)}</a></td>
               </tr>`,
         )
         .join('\n');
@@ -430,12 +420,49 @@ function notFoundPage({ t }) {
     </section>`;
 }
 
+function docPage({ t, layer, doc }) {
+  const tocItems = doc.headings
+    .map(
+      (heading) =>
+        `<li class="toc-h${heading.level}"><a href="#${esc(heading.id)}">${esc(heading.text)}</a></li>`,
+    )
+    .join('\n');
+
+  const toc = doc.headings.length
+    ? `<nav class="doc-toc" aria-label="${esc(t.labels.toc)}">
+        <p class="label">${esc(t.labels.toc)}</p>
+        <ol>
+${tocItems}
+        </ol>
+      </nav>`
+    : '';
+
+  return `    <section class="wrap doc-head">
+      <p class="kicker"><a href="${esc(pagePath(t.prefix, 'docs'))}">${esc(t.labels.docs)}</a> / ${esc(layer.id)}</p>
+      <h1>${esc(doc.title)}</h1>
+      <p class="doc-meta">
+        <span class="badge">${esc(t.labels.chinese)}</span>
+        <a href="${esc(doc.sourceUrl)}" rel="noopener">${esc(t.labels.source)}<span aria-hidden="true"> ↗</span></a>
+      </p>
+    </section>
+
+    <div class="wrap doc-layout">
+      ${toc}
+      <article class="doc-body">
+${doc.body}
+      </article>
+    </div>
+
+    <p class="wrap doc-back"><a href="${esc(pagePath(t.prefix, 'docs'))}">← ${esc(t.nav.docs)}</a></p>`;
+}
+
 const BODIES = {
   home: homePage,
   ecosystem: ecosystemPage,
   project: projectPage,
   start: startPage,
   docs: docsPage,
+  doc: docPage,
   '404': notFoundPage,
 };
 

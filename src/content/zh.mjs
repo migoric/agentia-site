@@ -46,6 +46,9 @@ export const zh = {
     enter: '进入',
     backHome: '回首页',
     home: '首页',
+    toc: '本页目录',
+    source: '在 GitHub 查看原文',
+    chinese: '中文',
   },
 
   home: {
@@ -234,8 +237,8 @@ export const zh = {
   docs: {
     kicker: '文档',
     title: '文档地图',
-    lede: '每个仓的文档只有一份，在它自己仓里。这里给入口与标题 —— 标题在构建时现读，不手抄。',
-    note: '点开是 GitHub 上的原文；文件名列就是该文件在仓内的路径。',
+    lede: '每个仓的文档只有一份，在它自己仓里。这里按仓列出，点开是站内渲染的正文 —— 构建时从各仓 Markdown 现读，标题与目录现算，不手抄。',
+    note: '正文在构建时从各仓 Markdown 渲染，标题与目录都是现算的；每页另带一个「在 GitHub 查看原文」的出口。',
     docCountLabel: (n) => `${n} 篇`,
   },
 

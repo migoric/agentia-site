@@ -1,9 +1,9 @@
 {
   "name": "@migor/agentia-site",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "Agentia 生态官网：中英双语的引擎 / 判据层 / 业务宿主路由站（版本与文档标题构建时现读）",
+  "description": "Agentia 生态官网：中英双语站点 + 站内渲染的文档页（版本、engines、文档正文构建时从三仓现读）",
   "engines": {
     "node": ">=22"
   },

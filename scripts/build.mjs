@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-// 构建：双语静态站。事实（版本 / engines / private / 文档标题）全部从三个兄弟仓现读。
+// 构建：双语站点 + 站内渲染的文档页。事实（版本 / engines / private / 文档内容）全部从三个兄弟仓现读。
 //
 // 三条刻意的约束：
-// ① 版本与 engines 不写死：读兄弟仓 package.json；读不到、包名对不上、engines 不是 >=N 形态，
-//    一律构建失败。一个写着 unknown 的页面比没有页面更坏。
-// ② 文档地图的标题不手抄：构建时读各仓文档的首个 H1；文件不在或没有 H1 就失败。
+// ① 版本与 engines 不写死：读兄弟仓 package.json；读不到、包名对不上、engines 不是 >=N 形态，一律失败。
+// ② 文档页正文不手抄：构建时把各仓 Markdown 渲染成 HTML；文件不在、没有 H1、围栏没闭合，一律失败。
 // ③ 产物确定性：构建戳只取 GITHUB_SHA 或字面量 local，同一输入两次构建字节相同。
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAYERS, SITE } from '../src/data.mjs';
 import { en } from '../src/content/en.mjs';
 import { zh } from '../src/content/zh.mjs';
+import { renderMarkdown } from '../src/markdown.mjs';
 import { pagePath, renderPage } from '../src/render.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -52,7 +52,6 @@ function readFacts(layer) {
     fail(`${layer.id}/package.json 的 version 不是 x.y.z 形态：${JSON.stringify(pkg.version)}`);
   }
 
-  const isPrivate = pkg.private === true;
   const spec = pkg.engines?.node;
   const match = spec ? /^>=\s*(\d+)/.exec(String(spec)) : null;
   if (!match) {
@@ -61,41 +60,127 @@ function readFacts(layer) {
     );
   }
 
-  return { version: pkg.version, private: isPrivate, node: `≥${match[1]}` };
+  return { version: pkg.version, private: pkg.private === true, node: `≥${match[1]}` };
 }
 
-function docsOf(layer) {
-  return layer.docs.map((relPath) => {
-    const file = join(SIBLINGS, layer.id, relPath);
-    if (!existsSync(file)) {
-      fail(`文档清单里的 ${layer.id}/${relPath} 不存在 —— src/data.mjs 写了一个不存在的文件`);
-    }
+/* ---------- 文档：路径、slug、链接改写 ---------- */
 
-    const heading = readFileSync(file, 'utf8')
-      .split('\n')
-      .find((line) => line.startsWith('# '));
-    if (!heading) {
-      fail(`${layer.id}/${relPath} 没有 H1 标题 —— 文档地图没法给它一行字，也不该退化成文件名`);
-    }
-
-    return {
-      path: relPath,
-      title: heading.replace(/^#\s+/, '').replace(/[*`]/g, '').trim(),
-      url: `${layer.repo}/blob/${BRANCH}/${relPath}`,
-    };
-  });
+/** docs/usage-guide.md → usage-guide；README.md → ''（挂在 /docs/<repo>/）；deploy/README.md → deploy */
+function docSlug(relPath) {
+  const parts = relPath.replace(/\.md$/, '').split('/');
+  if (parts[0] === 'docs') parts.shift();
+  if (parts[parts.length - 1].toLowerCase() === 'readme') parts.pop();
+  return parts
+    .map((part) => part.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''))
+    .filter(Boolean)
+    .join('/');
 }
 
-/* ---------- 页面清单 ---------- */
+const docPath = (layerId, relPath) => {
+  const slug = docSlug(relPath);
+  return `/docs/${layerId}/${slug ? `${slug}/` : ''}`;
+};
 
-function pagesFor(t, layers) {
-  const list = [
-    {
-      pageId: 'home',
-      key: '',
-      title: t.meta.home,
-      description: t.home.lede,
-    },
+/** 相对链接解析成仓内路径：docs/a.md + ../README.md → README.md */
+function resolveRelative(fromRelPath, href) {
+  const segments = fromRelPath.split('/').slice(0, -1);
+  for (const part of href.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') segments.pop();
+    else segments.push(part);
+  }
+  return segments.join('/');
+}
+
+const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="4" fill="#0a0a0b"/>
+  <path d="M9 23 16 9l7 14" fill="none" stroke="#34cbe0" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12.2 18.4h7.6" stroke="#34cbe0" stroke-width="2.2" stroke-linecap="round"/>
+</svg>
+`;
+
+function main() {
+  const layers = LAYERS.map((layer) => ({ ...layer, ...readFacts(layer) }));
+
+  // ① 先建文档索引（渲染期改写链接需要知道「哪些目标我们自己有页面」）
+  const docIndex = new Map();
+  for (const layer of layers) {
+    for (const relPath of layer.docs) {
+      docIndex.set(`${layer.id}:${relPath}`, docPath(layer.id, relPath));
+    }
+  }
+  const pathOwners = new Map();
+  for (const [key, path] of docIndex) {
+    if (pathOwners.has(path)) {
+      fail(`文档 slug 撞车：${pathOwners.get(path)} 与 ${key} 都落到 ${path} —— 换文件名或加目录层级`);
+    }
+    pathOwners.set(path, key);
+  }
+
+  // ② 渲染每篇文档
+  const makeResolver = (layer, relPath) => (href, kind) => {
+    if (/^(https?:|mailto:|#|\/\/)/.test(href)) return href;
+
+    const hashIndex = href.indexOf('#');
+    const pathPart = hashIndex === -1 ? href : href.slice(0, hashIndex);
+    const fragment = hashIndex === -1 ? '' : href.slice(hashIndex);
+    const target = resolveRelative(relPath, pathPart);
+
+    if (kind === 'image') {
+      return `https://raw.githubusercontent.com/migoric/${layer.id}/${BRANCH}/${target}`;
+    }
+
+    const own = docIndex.get(`${layer.id}:${target}`);
+    if (own) return `${own}${fragment}`;
+
+    // 不在我们的文档集里：指回仓内。文件还是目录按磁盘事实判，不靠扩展名猜。
+    const abs = join(SIBLINGS, layer.id, target);
+    const isDir = existsSync(abs) && statSync(abs).isDirectory();
+    return `${layer.repo}/${isDir ? 'tree' : 'blob'}/${BRANCH}/${target}${fragment}`;
+  };
+
+  for (const layer of layers) {
+    layer.docsFiles = layer.docs.map((relPath) => {
+      const file = join(SIBLINGS, layer.id, relPath);
+      if (!existsSync(file)) {
+        fail(`文档清单里的 ${layer.id}/${relPath} 不存在 —— src/data.mjs 写了一个不存在的文件`);
+      }
+
+      const source = readFileSync(file, 'utf8');
+      const heading = source.split('\n').find((line) => line.startsWith('# '));
+      if (!heading) {
+        fail(`${layer.id}/${relPath} 没有 H1 标题 —— 文档地图没法给它一行字，也不该退化成文件名`);
+      }
+
+      const rendered = renderMarkdown(source, { resolveHref: makeResolver(layer, relPath) });
+      // 文档自己的 H1 变成页面标题，正文里去掉，避免同一页两个 h1
+      const body = rendered.html.replace(/^<h1[^>]*>[\s\S]*?<\/h1>\n?/, '');
+
+      return {
+        rel: relPath,
+        title: heading.replace(/^#\s+/, '').replace(/[*`]/g, '').trim(),
+        path: docPath(layer.id, relPath),
+        sourceUrl: `${layer.repo}/blob/${BRANCH}/${relPath}`,
+        body,
+        headings: rendered.headings.filter((h) => h.level === 2 || h.level === 3),
+      };
+    });
+  }
+
+  const docPages = layers.flatMap((layer) =>
+    layer.docsFiles.map((doc) => ({ layer, doc })),
+  );
+
+  const css = readFileSync(join(ROOT, 'src/styles.css'), 'utf8');
+  const locales = [
+    { t: zh, other: en },
+    { t: en, other: zh },
+  ];
+  const written = [];
+  const canonicalPaths = [];
+
+  const pageListFor = (t) => [
+    { pageId: 'home', key: '', title: t.meta.home, description: t.home.lede },
     {
       pageId: 'ecosystem',
       key: 'ecosystem',
@@ -109,73 +194,36 @@ function pagesFor(t, layers) {
       title: `${layer.name} — ${t.projects[layer.id].role} · Agentia`,
       description: t.projects[layer.id].tagline,
     })),
-    {
-      pageId: 'start',
-      key: 'start',
-      title: `${t.meta.start} · Agentia`,
-      description: t.start.lede,
-    },
-    {
-      pageId: 'docs',
-      key: 'docs',
-      title: `${t.meta.docs} · Agentia`,
-      description: t.docs.lede,
-    },
-    {
-      pageId: '404',
-      key: '404',
-      title: t.meta.notFound,
-      description: t.notFound.lede,
-    },
+    { pageId: 'start', key: 'start', title: `${t.meta.start} · Agentia`, description: t.start.lede },
+    { pageId: 'docs', key: 'docs', title: `${t.meta.docs} · Agentia`, description: t.docs.lede },
+    { pageId: '404', key: '404', title: t.meta.notFound, description: t.notFound.lede },
   ];
-
-  return list;
-}
-
-/* ---------- 静态文件 ---------- */
-
-const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="4" fill="#0a0a0b"/>
-  <path d="M9 23 16 9l7 14" fill="none" stroke="#34cbe0" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M12.2 18.4h7.6" stroke="#34cbe0" stroke-width="2.2" stroke-linecap="round"/>
-</svg>
-`;
-
-function main() {
-  const layers = LAYERS.map((layer) => {
-    return { ...layer, ...readFacts(layer), docsFiles: docsOf(layer) };
-  });
-
-  const css = readFileSync(join(ROOT, 'src/styles.css'), 'utf8');
-  const locales = [
-    { t: zh, other: en },
-    { t: en, other: zh },
-  ];
-
-  const written = [];
-  const canonicalPaths = [];
 
   rmSync(DIST, { recursive: true, force: true });
   mkdirSync(DIST, { recursive: true });
 
+  const mergedZh = {
+    ...zh,
+    otherPrefix: en.prefix,
+    otherHtmlLang: en.htmlLang,
+    otherLangLabel: en.langShort,
+    otherLangHint: en.langName,
+  };
+
+  // ③ 双语站点页面
   for (const { t, other } of locales) {
     const merged = {
       ...t,
+      // 切换器显示的是「目标语言」的名字：中文页显示 EN，英文页显示 中
       otherPrefix: other.prefix,
       otherHtmlLang: other.htmlLang,
-      // 切换器显示的是「目标语言」的名字：中文页显示 EN，英文页显示 中
       otherLangLabel: other.langShort,
       otherLangHint: other.langName,
     };
 
-    for (const page of pagesFor(t, layers)) {
+    for (const page of pageListFor(t)) {
       const localPath =
         page.pageId === '404' ? `${t.prefix}/404.html` : pagePath(t.prefix, page.key);
-      const otherPath =
-        page.pageId === '404'
-          ? `${other.prefix}/404.html`
-          : pagePath(other.prefix, page.key);
-
       const alternates = [
         { hreflang: 'zh-CN', href: `${SITE.origin}${page.pageId === '404' ? '/404.html' : pagePath(zh.prefix, page.key)}` },
         { hreflang: 'en', href: `${SITE.origin}${page.pageId === '404' ? '/en/404.html' : pagePath(en.prefix, page.key)}` },
@@ -210,24 +258,60 @@ function main() {
     }
   }
 
+  // ④ 文档页（中文正文，只生成一次；英文站的文档地图链到这里）
+  for (const { layer, doc } of docPages) {
+    const html = renderPage({
+      pageId: 'doc',
+      navKey: 'docs',
+      langHref: '',
+      hideLangSwitch: true,
+      t: mergedZh,
+      layers,
+      css,
+      build: BUILD,
+      layer,
+      doc,
+      title: `${doc.title} · ${layer.id}`,
+      description: `${layer.name} 文档：${doc.title}`,
+      canonical: `${SITE.origin}${doc.path}`,
+      alternates: [],
+    });
+
+    const target = join(DIST, doc.path, 'index.html');
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, html);
+    written.push(join(doc.path, 'index.html'));
+    canonicalPaths.push(doc.path);
+  }
+
   canonicalPaths.sort();
 
   const pageTitles = [];
   for (const { t } of locales) {
-    for (const page of pagesFor(t, layers)) {
+    for (const page of pageListFor(t)) {
       if (page.pageId === '404') continue;
       pageTitles.push({ title: page.title, url: `${SITE.origin}${pagePath(t.prefix, page.key)}` });
     }
   }
+  const docTitles = docPages.map(({ layer, doc }) => ({
+    title: `${layer.id} · ${doc.title}`,
+    url: `${SITE.origin}${doc.path}`,
+  }));
 
   const llms = `# Agentia 生态 / Agentia ecosystem
 
-> 三个仓，一套 agent 工程：引擎、判据层、业务宿主。本页只做路由，正文在各仓真源。
-> Three repos, one agent stack: engine, judgment layer, business host. This site only routes.
+> 三个仓，一套 agent 工程：引擎、判据层、业务宿主。本站只做路由，正文在各仓真源；
+> 文档页在构建时从各仓 Markdown 渲染，标题与目录现算。
+> Three repos, one agent stack. This site only routes; doc pages are rendered from each
+> repo's Markdown at build time.
 
 ## 页面 / Pages
 
 ${pageTitles.map((p) => `- [${p.title}](${p.url})`).join('\n')}
+
+## 文档 / Docs
+
+${docTitles.map((p) => `- [${p.title}](${p.url})`).join('\n')}
 
 ## 仓库 / Repos
 
@@ -261,7 +345,7 @@ Sitemap: ${SITE.origin}/sitemap.xml
 
   const versions = layers.map((l) => `${l.id} ${l.version}`).join(' · ');
   console.log(
-    `✓ dist/ · ${written.length} 个文件 · ${canonicalPaths.length} 个可索引页面（中英各 ${canonicalPaths.length / 2}）+ 2 个 404 · ${versions} · build ${BUILD}`,
+    `✓ dist/ · ${written.length} 个文件 · ${canonicalPaths.length} 个可索引页面（站点 ${canonicalPaths.length - docPages.length} + 文档 ${docPages.length}）+ 2 个 404 · ${versions} · build ${BUILD}`,
   );
 }
 

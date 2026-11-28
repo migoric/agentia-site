@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-// 对账：dist/ 里那 16 个页面必须仍然说着三个仓的当下事实，且中英两版结构镜像。
+// 对账：dist/ 里的双语站点 + 19 个文档页必须仍然说着三个仓的当下事实。
 //
-// 独立重算（不 import build.mjs 的函数）：版本、engines、文档标题都重新从兄弟仓读一遍，
-// 所以「改了 package.json / 文档 H1 却没重建」会在这里红。
+// 独立重算（不 import build.mjs / markdown.mjs）：版本、engines、文档标题都重新从兄弟仓读，
+// 文档页的结构（代码块 / h2 / h3 / 表格）与源文件逐项对照，所以「改了 Markdown 却没重建」会在这里红。
 //
-// 检查七类事，每类都对应一种真实会发生的坏法：
-// ① 页面集合 —— 少一页（或路径拼错）在站点上没有任何信号；
-// ② 版本 / engines / 文档标题对账 —— bump 或改标题后没重建；
-// ③ 中英键集镜像 —— 漏译一条会静默留白；
-// ④ 内部链接与 canonical/hreflang —— 相对链接在子路径下必断，hreflang 指错会让搜索引擎收错页；
-// ⑤ 私包不得被写成可安装 —— 读者照着装会拿到 404；
-// ⑥ sitemap / robots / llms 互指 —— 产物集合与声明集合分叉；
-// ⑦ 防真空下限 —— 页面数、链接数、对账条数低于下限说明检查器本身退化了。
+// 检查八类事：
+// ① 页面集合（站点 14 + 文档 19 + 2 个 404）
+// ② 版本 / Node / 文档标题对账
+// ③ 文档页结构对账：围栏数、h2 / h3 数、表格数必须与源文件一致；页内锚点全部可解析
+// ④ 中英键集镜像
+// ⑤ 内部链接与 canonical/hreflang（文档页没有 hreflang —— 正文只有中文一份）
+// ⑥ 私包不得被写成可安装
+// ⑦ sitemap / robots / llms 互指
+// ⑧ 防真空下限
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -62,14 +63,52 @@ function siblingPkg(layer) {
   }
 }
 
-function docTitle(layer, relPath) {
+function docSlug(relPath) {
+  const parts = relPath.replace(/\.md$/, '').split('/');
+  if (parts[0] === 'docs') parts.shift();
+  if (parts[parts.length - 1].toLowerCase() === 'readme') parts.pop();
+  return parts
+    .map((part) => part.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''))
+    .filter(Boolean)
+    .join('/');
+}
+
+const docPathOf = (layerId, relPath) => {
+  const slug = docSlug(relPath);
+  return `/docs/${layerId}/${slug ? `${slug}/` : ''}`;
+};
+
+function docSource(layer, relPath) {
   const file = join(SIBLINGS, layer.id, relPath);
-  if (!existsSync(file)) return null;
-  const heading = readFileSync(file, 'utf8')
-    .split('\n')
-    .find((line) => line.startsWith('# '));
+  return existsSync(file) ? readFileSync(file, 'utf8') : null;
+}
+
+function docHeading(source) {
+  const heading = source.split('\n').find((line) => line.startsWith('# '));
   return heading ? heading.replace(/^#\s+/, '').replace(/[*`]/g, '').trim() : null;
 }
+
+/** 源文件的块级事实（围栏感知）：代码块数、h2/h3 数、表格数。 */
+function sourceBlocks(source) {
+  const lines = source.split('\n');
+  const stats = { fences: 0, h2: 0, h3: 0, tables: 0 };
+  let fenceOpen = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^ {0,3}(```|~~~)/.test(line)) {
+      if (!fenceOpen) stats.fences += 1;
+      fenceOpen = !fenceOpen;
+      continue;
+    }
+    if (fenceOpen) continue;
+    if (/^## /.test(line)) stats.h2 += 1;
+    if (/^### /.test(line)) stats.h3 += 1;
+    if (line.includes('|') && /^\s*\|?[\s:-]+\|[\s:|-]*$/.test(lines[i + 1] ?? '')) stats.tables += 1;
+  }
+  return stats;
+}
+
+const countOf = (html, re) => (html.match(re) ?? []).length;
 
 /** 把对象/数组摊平成键路径集合：中英两版必须完全相等。 */
 function keyPaths(value, prefix = '') {
@@ -81,14 +120,26 @@ function keyPaths(value, prefix = '') {
 }
 
 const LAYER_IDS = LAYERS.map((l) => l.id);
+const DOC_PAIRS = LAYERS.flatMap((layer) => layer.docs.map((rel) => ({ layer, rel })));
+const DOC_PATHS = DOC_PAIRS.map(({ layer, rel }) => docPathOf(layer.id, rel));
+
 const CANONICAL = [
   ...['', 'ecosystem', 'start', 'docs', ...LAYER_IDS].map((key) => pathOf(zh.prefix, key)),
   ...['', 'ecosystem', 'start', 'docs', ...LAYER_IDS].map((key) => pathOf(en.prefix, key)),
 ];
 const NOT_FOUND = [`${zh.prefix}/404.html`, `${en.prefix}/404.html`];
-const ALL_PAGES = [...CANONICAL, ...NOT_FOUND];
+const ALL_PAGES = [...CANONICAL, ...DOC_PATHS, ...NOT_FOUND];
 // 站内绝对路径里的静态资源（不是页面）：链接检查要认它们，否则 favicon 会被判成坏链。
 const ASSETS = new Set(['/favicon.svg']);
+
+const idCache = new Map();
+function idSetOf(page) {
+  if (!idCache.has(page)) {
+    const doc = readDist(page) ?? '';
+    idCache.set(page, new Set([...doc.matchAll(/id="([^"]+)"/g)].map((m) => m[1])));
+  }
+  return idCache.get(page);
+}
 
 function main() {
   console.log('检查 dist/ 与三个仓的当下事实：');
@@ -96,7 +147,7 @@ function main() {
   const html = new Map();
   const missing = ALL_PAGES.filter((p) => readDist(p) === null);
   expect(
-    `${ALL_PAGES.length} 个页面全部在场（中英各 ${CANONICAL.length / 2} 页 + 2 个 404）`,
+    `${ALL_PAGES.length} 个页面全部在场（站点 ${CANONICAL.length} + 文档 ${DOC_PATHS.length} + 2 个 404）`,
     missing.length === 0,
     `缺：${missing.join(', ')} —— 先在 dist 目录跑 npm run build`,
   );
@@ -106,26 +157,42 @@ function main() {
   }
   for (const p of ALL_PAGES) html.set(p, readDist(p));
 
-  // ① 每页唯一 h1、唯一 aria-current、唯一非空 title
+  // ① 每页唯一 h1 / 唯一导航高亮 / 唯一非空 title
   const titles = new Set();
-  let canonicalChecked = 0;
   for (const p of CANONICAL) {
     const doc = html.get(p);
     const pageTitle = /<title>([^<]*)<\/title>/.exec(doc)?.[1] ?? '';
     expect(`${p} 有非空 title`, pageTitle.length > 0, 'title 是空的');
-    expect(
-      `${p} 的 title 不重复`,
-      !titles.has(pageTitle),
-      `与另一页撞了：${pageTitle}`,
-    );
+    expect(`${p} 的 title 不重复`, !titles.has(pageTitle), `与另一页撞了：${pageTitle}`);
     titles.add(pageTitle);
-    expect(`${p} 恰好一个 h1`, (doc.match(/<h1[ >]/g) ?? []).length === 1, 'h1 数量不是 1');
+    expect(`${p} 恰好一个 h1`, countOf(doc, /<h1[ >]/g) === 1, 'h1 数量不是 1');
     expect(
       `${p} 导航高亮恰好一处`,
-      (doc.match(/aria-current="page"/g) ?? []).length === 1,
+      countOf(doc, /aria-current="page"/g) === 1,
       'aria-current 不是恰好一处',
     );
-    canonicalChecked += 1;
+  }
+
+  for (const { layer, rel } of DOC_PAIRS) {
+    const p = docPathOf(layer.id, rel);
+    const page = html.get(p);
+    const pageTitle = /<title>([^<]*)<\/title>/.exec(page)?.[1] ?? '';
+    expect(`${p} 有非空 title`, pageTitle.length > 0, 'title 是空的');
+    expect(`${p} 的 title 不重复`, !titles.has(pageTitle), `与另一页撞了：${pageTitle}`);
+    titles.add(pageTitle);
+    expect(`${p} 恰好一个 h1`, countOf(page, /<h1[ >]/g) === 1, 'h1 数量不是 1');
+    expect(
+      `${p} 导航高亮指向文档`,
+      countOf(page, /aria-current="page"/g) === 1,
+      'aria-current 不是恰好一处',
+    );
+    expect(`${p} 正文语言标为中文`, /<html lang="zh-CN">/.test(page), 'html lang 不是 zh-CN');
+    // 注意查的是标签而不是字符串：内联样式表里也有 .nav-lang 规则
+    expect(
+      `${p} 不显示语言切换`,
+      !page.includes('class="nav-lang"'),
+      '文档页只有中文一份，不该出现语言切换器',
+    );
   }
 
   // ② 版本 / engines / 文档标题对账
@@ -146,19 +213,69 @@ function main() {
       `生态页的 Node 列里没有 ≥${floor}`,
     );
 
-    const docsHtml = html.get(pathOf(zh.prefix, 'docs'));
-    for (const relPath of layer.docs) {
-      const title = docTitle(layer, relPath);
+    for (const rel of layer.docs) {
+      const title = docHeading(docSource(layer, rel) ?? '');
       expect(
-        `${layer.id}/${relPath} 的标题对账`,
-        title !== null && docsHtml.includes(esc(title)),
-        title === null ? '文件不在或没有 H1' : `文档地图里没有「${title}」`,
+        `${layer.id}/${rel} 的标题对账`,
+        title !== null && html.get(docPathOf(layer.id, rel)).includes(`<h1>${esc(title)}</h1>`),
+        title === null ? '文件不在或没有 H1' : `文档页里没有「${title}」`,
       );
     }
     versionsChecked += 1;
   }
 
-  // ③ 中英键集镜像
+  // ③ 文档页结构对账
+  for (const { layer, rel } of DOC_PAIRS) {
+    const source = docSource(layer, rel);
+    const p = docPathOf(layer.id, rel);
+    const page = html.get(p);
+    if (!source) {
+      expect(`${layer.id}/${rel} 源文件在场`, false, '文件不在');
+      continue;
+    }
+
+    const stats = sourceBlocks(source);
+    expect(
+      `${p} 的代码块对账（${stats.fences}）`,
+      countOf(page, /<pre>/g) === stats.fences,
+      `页面 ${countOf(page, /<pre>/g)} 个 <pre> ≠ 源文件 ${stats.fences} 个围栏`,
+    );
+    expect(
+      `${p} 的 h2/h3 对账（${stats.h2}/${stats.h3}）`,
+      countOf(page, /<h2 /g) === stats.h2 && countOf(page, /<h3 /g) === stats.h3,
+      `页面 ${countOf(page, /<h2 /g)}/${countOf(page, /<h3 /g)} ≠ 源文件 ${stats.h2}/${stats.h3}`,
+    );
+    expect(
+      `${p} 的表格对账（${stats.tables}）`,
+      countOf(page, /<table/g) === stats.tables,
+      `页面 ${countOf(page, /<table/g)} 个 <table> ≠ 源文件 ${stats.tables} 个`,
+    );
+    if (stats.h2 > 0) {
+      expect(
+        `${p} 有目录`,
+        page.includes(`aria-label="${esc(zh.labels.toc)}"`),
+        '源文件有 h2，页面却没有目录',
+      );
+    }
+
+    const ids = new Set([...page.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+    const anchors = [...page.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);
+    expect(
+      `${p} 的 ${anchors.length} 个页内锚点全部可解析`,
+      anchors.every((anchor) => ids.has(anchor)),
+      `指空：${anchors.filter((a) => !ids.has(a)).slice(0, 3).join(', ')}`,
+    );
+
+    // 正文里不该残留 markdown 标记（代码块与行内代码里的 `](` 是合法内容，先剥掉）
+    const prose = page.replace(/<pre>[\s\S]*?<\/pre>/g, '').replace(/<code>[\s\S]*?<\/code>/g, '');
+    expect(
+      `${p} 没有未渲染的 markdown`,
+      !prose.includes('](') && !prose.includes('```') && !/\[[^\]]+\]\[/.test(prose),
+      '正文里残留了 ]( / ``` / 引用式链接',
+    );
+  }
+
+  // ④ 中英键集镜像
   const zhKeys = keyPaths(zh, 'zh').sort();
   const enKeys = keyPaths(en, 'en').sort();
   const onlyZh = zhKeys.filter((k) => !enKeys.includes(k.replace(/^zh/, 'en')));
@@ -169,7 +286,8 @@ function main() {
     `只在中文：${onlyZh.join(', ') || '—'}；只在英文：${onlyEn.join(', ') || '—'}`,
   );
 
-  // ④ 链接 / canonical / hreflang
+  // ⑤ 链接 / canonical / hreflang
+  const DOC_SET = new Set(DOC_PATHS);
   let links = 0;
   const badLinks = [];
   for (const p of ALL_PAGES) {
@@ -178,19 +296,26 @@ function main() {
       const href = match[1];
       links += 1;
       if (href.startsWith('https://')) continue;
+      if (href.startsWith('#')) continue; // 同页锚点由文档页结构对账覆盖
       if (!href.startsWith('/')) {
         badLinks.push(`${p} → ${href}`);
         continue;
       }
-      if (!ALL_PAGES.includes(href) && !ASSETS.has(href)) {
+
+      const [target, fragment] = href.split('#');
+      if (!ALL_PAGES.includes(target) && !ASSETS.has(target)) {
         badLinks.push(`${p} → ${href}（对应页面不存在）`);
+        continue;
+      }
+      if (fragment && !ASSETS.has(target) && !idSetOf(target).has(fragment)) {
+        badLinks.push(`${p} → ${href}（锚点在目标页不存在）`);
       }
     }
 
     const canonical = /<link rel="canonical" href="([^"]*)">/.exec(doc)?.[1];
     expect(`${p} 的 canonical 指向自己`, canonical === `${SITE.origin}${p}`, `实际是 ${canonical}`);
 
-    if (!NOT_FOUND.includes(p)) {
+    if (!NOT_FOUND.includes(p) && !DOC_SET.has(p)) {
       const alts = [...doc.matchAll(/hreflang="([^"]*)" href="([^"]*)"/g)].map((m) => m[2]);
       expect(
         `${p} 的三条 hreflang 都在页面集合里`,
@@ -198,11 +323,25 @@ function main() {
         `实际：${alts.join(', ') || '—'}`,
       );
     }
+    if (DOC_SET.has(p)) {
+      expect(`${p} 没有 hreflang（中文单份）`, !doc.includes('hreflang='), '文档页不该声明 hreflang');
+    }
   }
   expect('所有站内链接都指向真实页面', badLinks.length === 0, badLinks.join('; '));
-  expect(`链接总数下限（${links} 条）`, links >= 80, '低于 80 条说明链接被删或模板坏了');
+  expect(`链接总数下限（${links} 条）`, links >= 900, '低于 900 条说明链接被删或模板坏了');
 
-  // ⑤ 私包不得被写成可安装
+  // 文档地图与项目页都要链到渲染后的文档页
+  for (const prefix of [zh.prefix, en.prefix]) {
+    const map = html.get(pathOf(prefix, 'docs'));
+    const missingDocs = DOC_PATHS.filter((docPath) => !map.includes(`href="${docPath}"`));
+    expect(
+      `${pathOf(prefix, 'docs')} 链到全部 ${DOC_PATHS.length} 篇文档`,
+      missingDocs.length === 0,
+      `没链：${missingDocs.slice(0, 3).join(', ')}`,
+    );
+  }
+
+  // ⑥ 私包不得被写成可安装
   for (const layer of LAYERS.filter((l) => siblingPkg(l)?.private === true)) {
     const forms = [
       new RegExp(`npm\\s+(?:i|install|add)[^\\n<]*${layer.name.replace(/[/.-]/g, (c) => `\\${c}`)}`),
@@ -229,12 +368,12 @@ function main() {
     '缺「not published to npm / git clone」中的一项',
   );
 
-  // ⑥ sitemap / robots / llms
+  // ⑦ sitemap / robots / llms
   const sitemap = readFileSync(join(DIST, 'sitemap.xml'), 'utf8');
   const locs = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
-  const expectedLocs = CANONICAL.map((p) => `${SITE.origin}${p}`).sort();
+  const expectedLocs = [...CANONICAL, ...DOC_PATHS].map((p) => `${SITE.origin}${p}`).sort();
   expect(
-    `sitemap 恰好覆盖 ${CANONICAL.length} 个可索引页面`,
+    `sitemap 恰好覆盖 ${expectedLocs.length} 个可索引页面`,
     locs.length === expectedLocs.length && [...locs].sort().join('|') === expectedLocs.join('|'),
     `多出/缺少：${locs.filter((l) => !expectedLocs.includes(l)).join(', ') || '—'}`,
   );
@@ -251,16 +390,23 @@ function main() {
   const missingInLlms = [...expectedLocs, ...LAYERS.map((l) => l.repo)].filter((u) => !llms.includes(u));
   expect('llms.txt 覆盖全部页面与三个仓', missingInLlms.length === 0, `缺：${missingInLlms.join(', ')}`);
 
-  // ⑦ 防真空
+  // ⑧ 防真空
   expect(
     `对账条数下限（${versionsChecked} 个仓）`,
     versionsChecked === 3,
     `只对账了 ${versionsChecked} 个仓`,
   );
+  // 只查站点页面：文档页正文里出现 undefined / NaN 是**真内容**（TS 代码、校验散文），不是占位符。
   expect(
-    '占位符没有漏到页面上',
-    ![...html.values()].some((doc) => /undefined|NaN|TODO|待填/.test(doc)),
-    '页面里出现了 undefined / NaN / TODO',
+    '占位符没有漏到站点页面上',
+    !CANONICAL.some((p) => /undefined|NaN|TODO|待填/.test(html.get(p))),
+    '站点页面里出现了 undefined / NaN / TODO',
+  );
+  // 文档页改查另一件事：渲染器的 token 占位符（NUL 包裹）不能漏进正文。
+  expect(
+    '文档页没有残留渲染 token',
+    !DOC_PATHS.some((p) => html.get(p).includes('\u0000')),
+    '文档页正文里残留了 \u0000 占位符 —— 行内渲染的还原漏了',
   );
 
   if (failures.length > 0) {
@@ -270,7 +416,7 @@ function main() {
   }
 
   console.log(
-    `\n✓ 全绿：${canonicalChecked} 页 · ${links} 条链接 · ${zhKeys.length} 个键镜像 · 3 个仓版本/文档对账`,
+    `\n✓ 全绿：${ALL_PAGES.length - NOT_FOUND.length} 页（文档 ${DOC_PATHS.length}）· ${links} 条链接 · ${zhKeys.length} 个键镜像 · 3 个仓版本/文档对账`,
   );
 }
 
