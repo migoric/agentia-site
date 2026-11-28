@@ -25,7 +25,7 @@ const badge = (content, isPrivate) =>
 const codeBlock = (lines) => `<pre><code>${esc(lines.join('\n'))}</code></pre>`;
 
 const sectionHead = (kicker, heading, lede) => `      <div class="section-head">
-        <p class="kicker">${esc(kicker)}</p>
+        ${kicker ? `<p class="kicker">${esc(kicker)}</p>` : ''}
         <h2>${esc(heading)}</h2>
         ${lede ? `<p class="lede">${esc(lede)}</p>` : ''}
       </div>`;
@@ -134,6 +134,7 @@ function homePage({ t, layers }) {
       <p class="kicker">${esc(t.home.kicker)}</p>
       <h1>${esc(t.home.title[0])}<br><em>${esc(t.home.title[1])}</em></h1>
       <p class="lede hero-lede">${esc(t.home.lede)}</p>
+      <p class="chips">${t.home.chips.map((chip) => `<span class="chip">${esc(chip)}</span>`).join('')}</p>
       <p class="cta-row">
         <a class="btn btn-primary" href="${esc(pagePath(t.prefix, 'start'))}">${esc(t.home.primaryCta)}</a>
         <a class="btn btn-ghost" href="${esc(pagePath(t.prefix, 'ecosystem'))}">${esc(t.home.secondaryCta)}</a>
@@ -169,21 +170,6 @@ ${upper
 ${sectionHead(t.kickers.layers, t.home.layersHeading, t.home.layersLede)}
       <div class="layer-grid">
 ${layers.map((l) => layerCard(l, t)).join('\n')}
-      </div>
-    </section>
-
-    <section class="wrap section">
-${sectionHead(t.kickers.invariants, t.home.invariantsHeading, '')}
-      <div class="invariant-grid">
-${t.home.invariants
-  .map(
-    (item, i) => `        <article class="invariant">
-          <p class="invariant-no">0${i + 1}</p>
-          <h3>${esc(item.title)}</h3>
-          <p>${esc(item.text)}</p>
-        </article>`,
-  )
-  .join('\n')}
       </div>
     </section>
 
@@ -253,6 +239,7 @@ ${boundaryRows}
 ${sectionHead(t.kickers.choose, t.ecosystem.chooseHeading, '')}
       <div class="table-wrap">
         <table class="table">
+          <thead><tr>${t.ecosystem.chooseHead.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
           <tbody>
 ${chooseRows}
           </tbody>
@@ -324,7 +311,7 @@ ${codeBlock(layer.install)}
     </section>
 
     <section class="wrap section">
-${sectionHead(copy.role, t.labels.docs, '')}
+${sectionHead('', t.labels.docs, '')}
       <ul class="doc-links">
 ${docs}
       </ul>

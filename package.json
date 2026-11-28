@@ -1,9 +1,9 @@
 {
   "name": "@migor/agentia-site",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Agentia 生态官网：中英双语站点 + 站内渲染的文档页（版本、engines、文档正文构建时从三仓现读）",
+  "description": "Agentia 生态官网：一句定位的落地页 + 三仓详情 + 站内渲染文档（事实构建时从三仓现读）",
   "engines": {
     "node": ">=22"
   },
