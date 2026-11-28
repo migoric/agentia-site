@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// 本地预览：把 dist/ 用 node:http 发出去，不引任何依赖（与 agentia 官网的 `astro preview`
-// 不是一回事 —— 本仓没有 dev server，改完源码要重跑 `npm run build`）。
+// 本地预览：把 dist/ 用 node:http 发出去，不引任何依赖。
+// 目录 → index.html；没有扩展名的路径先试目录，再试同名文件；都不中回 404.html（状态码 404）。
+// 本仓没有 dev server：改完源码要重跑 `npm run build`。
 
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -19,6 +20,14 @@ const MIME = {
   '.xml': 'application/xml; charset=utf-8',
 };
 
+async function tryFile(path) {
+  try {
+    return await readFile(path);
+  } catch {
+    return null;
+  }
+}
+
 const server = createServer(async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { allow: 'GET, HEAD' }).end('method not allowed');
@@ -33,22 +42,33 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  const target = resolve(ROOT, `.${normalize(pathname === '/' ? '/index.html' : pathname)}`);
-  if (target !== ROOT && !target.startsWith(ROOT + sep)) {
+  const safe = resolve(ROOT, `.${normalize(pathname)}`);
+  if (safe !== ROOT && !safe.startsWith(ROOT + sep)) {
     res.writeHead(403).end('forbidden');
     return;
   }
 
-  try {
-    const body = await readFile(target);
-    res.writeHead(200, {
-      'content-type': MIME[extname(target)] ?? 'application/octet-stream',
-      'cache-control': 'no-store',
-    });
-    res.end(req.method === 'HEAD' ? undefined : body);
-  } catch {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('404');
+  const candidates = pathname.endsWith('/')
+    ? [join(safe, 'index.html')]
+    : extname(pathname)
+      ? [safe]
+      : [join(safe, 'index.html'), safe];
+
+  for (const target of candidates) {
+    const body = await tryFile(target);
+    if (body !== null) {
+      res.writeHead(200, {
+        'content-type': MIME[extname(target)] ?? 'application/octet-stream',
+        'cache-control': 'no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
+    }
   }
+
+  const notFound = await tryFile(join(ROOT, '404.html'));
+  res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(req.method === 'HEAD' ? undefined : (notFound ?? '404'));
 });
 
 server.listen(PORT, HOST, () => {
