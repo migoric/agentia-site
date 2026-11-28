@@ -1,0 +1,5 @@
+# Agentia 生态总站（路由页）—— 部署到 Cloudflare Pages
+# 产物是纯静态 dist/（无框架、无客户端 JS），由 wrangler 上传
+name = "agentia-site"
+compatibility_date = "2026-09-01"
+pages_build_output_dir = "./dist"

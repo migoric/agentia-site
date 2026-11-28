@@ -1,0 +1,11 @@
+# 构建产物（与 agentia / packages/website 同一约定：dist 不入库，部署时现建）
+dist/
+node_modules/
+
+# macOS
+.DS_Store
+
+# wrangler 本地缓存
+.wrangler/
+.dev.vars
+.tmp/

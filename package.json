@@ -1,0 +1,17 @@
+{
+  "name": "@migor/agentia-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agentia 生态总站：一页路由，指向三个仓的真源（引擎 / 判据层 / 业务宿主）",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/check.mjs",
+    "verify": "npm run build && npm run check",
+    "preview": "node scripts/serve.mjs",
+    "deploy": "npm run verify && npx --yes wrangler@4.131.0 pages deploy dist --project-name=agentia-site"
+  }
+}
