@@ -6,6 +6,8 @@
 // ② 文档页正文不手抄：构建时把各仓 Markdown 渲染成 HTML；文件不在、没有 H1、围栏没闭合，一律失败。
 // ③ 产物确定性：构建戳只取 GITHUB_SHA 或字面量 local，同一输入两次构建字节相同。
 
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,10 +19,24 @@ import { pagePath, renderPage } from '../src/render.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
-const SIBLINGS = resolve(ROOT, '..');
+// 本地是「三个仓与本仓同级」；CI 里四个仓都 checkout 到同一个 workspace，用 SIBLINGS_ROOT 指过去。
+const SIBLINGS = process.env.SIBLINGS_ROOT ? resolve(process.env.SIBLINGS_ROOT) : resolve(ROOT, '..');
 const DIST = join(ROOT, 'dist');
-const BUILD = process.env.GITHUB_SHA ? process.env.GITHUB_SHA.slice(0, 7) : 'local';
 const BRANCH = 'main';
+
+function gitShort(dir) {
+  try {
+    const out = execFileSync('git', ['-C', dir, 'rev-parse', '--short=7', 'HEAD'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
+const SITE_SHA = process.env.GITHUB_SHA?.slice(0, 7) ?? gitShort(ROOT) ?? 'local';
 
 function fail(message) {
   console.error(`✖ ${message}`);
@@ -158,6 +174,7 @@ function main() {
 
       return {
         rel: relPath,
+        source,
         title: heading.replace(/^#\s+/, '').replace(/[*`]/g, '').trim(),
         path: docPath(layer.id, relPath),
         sourceUrl: `${layer.repo}/blob/${BRANCH}/${relPath}`,
@@ -178,6 +195,19 @@ function main() {
   ];
   const written = [];
   const canonicalPaths = [];
+
+  // 内容指纹：站点的可索引产物全由这些输入决定。改文档、改版本、改 engines 都会变，
+  // 于是「改了仓里的文档却没重建」可以被 check 与 CI 当场发现。
+  const digest = createHash('sha256');
+  for (const layer of layers) {
+    digest.update(`${layer.id}\n${layer.version}\n${layer.node}\n${layer.private}\n`);
+    for (const doc of layer.docsFiles) {
+      digest.update(`${doc.rel}\n${doc.source}\n`);
+    }
+  }
+  const content = digest.digest('hex').slice(0, 16);
+  const sources = layers.map((l) => gitShort(join(SIBLINGS, l.id)) ?? 'nogit').join('/');
+  const stamp = `site=${SITE_SHA} src=${sources} content=${content}`;
 
   const pageListFor = (t) => [
     { pageId: 'home', key: '', title: t.meta.home, description: t.home.lede },
@@ -239,7 +269,7 @@ function main() {
         t: merged,
         layers,
         css,
-        build: BUILD,
+        build: stamp,
         title: page.title,
         description: page.description,
         canonical: `${SITE.origin}${localPath}`,
@@ -268,7 +298,7 @@ function main() {
       t: mergedZh,
       layers,
       css,
-      build: BUILD,
+      build: stamp,
       layer,
       doc,
       title: `${doc.title} · ${layer.id}`,
@@ -339,14 +369,17 @@ ${canonicalPaths.map((p) => `  <url>\n    <loc>${SITE.origin}${p}</loc>\n  </url
 Allow: /
 
 Sitemap: ${SITE.origin}/sitemap.xml
+
+# build: ${stamp}
 `,
   );
   written.push('robots.txt');
 
   const versions = layers.map((l) => `${l.id} ${l.version}`).join(' · ');
   console.log(
-    `✓ dist/ · ${written.length} 个文件 · ${canonicalPaths.length} 个可索引页面（站点 ${canonicalPaths.length - docPages.length} + 文档 ${docPages.length}）+ 2 个 404 · ${versions} · build ${BUILD}`,
+    `✓ dist/ · ${written.length} 个文件 · ${canonicalPaths.length} 个可索引页面（站点 ${canonicalPaths.length - docPages.length} + 文档 ${docPages.length}）+ 2 个 404 · ${versions}`,
   );
+  console.log(`  ${stamp}`);
 }
 
 main();

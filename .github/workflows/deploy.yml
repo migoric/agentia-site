@@ -1,0 +1,124 @@
+name: deploy
+
+# 触发面：
+# ① push main           —— 本仓改了模板 / 文案
+# ② repository_dispatch —— 三个源仓 push 后由各自的 notify-site 触发（最快）
+# ③ schedule             —— 兜底：源仓没配 token 也不会漏，最多晚 6 小时
+# ④ workflow_dispatch    —— 手动重发
+#
+# 构建需要四个仓同级：本仓 + agentia / agentia-harness / agentia-service，
+# 全部 checkout 到 workspace，再用 SIBLINGS_ROOT 指过去（本地是直接同级）。
+
+on:
+  push:
+    branches: [main]
+  repository_dispatch:
+    types: [docs-changed]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查必要 secret
+        env:
+          SOURCES: ${{ secrets.SOURCES_TOKEN }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # 注意：不能写 `[ -z "$X" ] && missing=...` —— bash 在 set -e 下遇到
+          # 「条件为假因此整条 && 返回 1」会直接退出，secret 配好了反而红。
+          missing=""
+          if [ -z "$SOURCES" ]; then missing="$missing SOURCES_TOKEN"; fi
+          if [ -z "$CF_TOKEN" ]; then missing="$missing CLOUDFLARE_API_TOKEN"; fi
+          if [ -z "$CF_ACCOUNT" ]; then missing="$missing CLOUDFLARE_ACCOUNT_ID"; fi
+          if [ -n "$missing" ]; then
+            echo "::error::缺 secret:${missing}（配置方法见 README 的「文档同步」）"
+            exit 1
+          fi
+
+      - name: Checkout 本仓
+        uses: actions/checkout@v4
+        with:
+          path: agentia-site
+
+      - name: Checkout agentia
+        uses: actions/checkout@v4
+        with:
+          repository: migoric/agentia
+          path: agentia
+          token: ${{ secrets.SOURCES_TOKEN }}
+
+      - name: Checkout agentia-harness
+        uses: actions/checkout@v4
+        with:
+          repository: migoric/agentia-harness
+          path: agentia-harness
+          token: ${{ secrets.SOURCES_TOKEN }}
+
+      - name: Checkout agentia-service（private，靠 SOURCES_TOKEN）
+        uses: actions/checkout@v4
+        with:
+          repository: migoric/agentia-service
+          path: agentia-service
+          token: ${{ secrets.SOURCES_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 构建 + 对账
+        working-directory: agentia-site
+        env:
+          SIBLINGS_ROOT: ${{ github.workspace }}
+        run: npm run verify
+
+      - name: 是否要发布（定时任务只在内容变了时发）
+        id: decide
+        working-directory: agentia-site
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          want=$(grep -o 'content=[0-9a-f]*' dist/robots.txt | head -1)
+          live=$(curl -fsS --max-time 20 https://agentia-site.pages.dev/robots.txt 2>/dev/null | grep -o 'content=[0-9a-f]*' | head -1 || true)
+          echo "本次：${want}"
+          echo "线上：${live:-（还没有线上版本）}"
+          echo "WANT=$want" >> "$GITHUB_ENV"
+          if [ "$EVENT" != "schedule" ] || [ "$want" != "$live" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "内容没变，跳过发布"
+          fi
+
+      - name: 发布到 Cloudflare Pages
+        if: steps.decide.outputs.deploy == 'true'
+        working-directory: agentia-site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.131.0 pages deploy dist --project-name=agentia-site
+
+      - name: 等线上换成这一次的构建
+        if: steps.decide.outputs.deploy == 'true'
+        run: |
+          got=""
+          for _ in $(seq 1 30); do
+            got=$(curl -fsS --max-time 20 https://agentia-site.pages.dev/robots.txt | grep -o 'content=[0-9a-f]*' | head -1 || true)
+            if [ -n "$WANT" ] && [ "$got" = "$WANT" ]; then
+              echo "✓ 线上已更新：$got"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::线上仍是 ${got:-读不到}，期望 $WANT —— 发布没生效，或 CDN 未收敛"
+          exit 1

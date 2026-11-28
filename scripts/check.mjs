@@ -14,6 +14,7 @@
 // ⑦ sitemap / robots / llms 互指
 // ⑧ 防真空下限
 
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +24,7 @@ import { zh } from '../src/content/zh.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
-const SIBLINGS = resolve(ROOT, '..');
+const SIBLINGS = process.env.SIBLINGS_ROOT ? resolve(process.env.SIBLINGS_ROOT) : resolve(ROOT, '..');
 const DIST = join(ROOT, 'dist');
 
 const esc = (value) =>
@@ -117,6 +118,20 @@ function keyPaths(value, prefix = '') {
     return Object.keys(value).flatMap((key) => keyPaths(value[key], prefix ? `${prefix}.${key}` : key));
   }
   return [prefix];
+}
+
+function contentDigest() {
+  const hash = createHash('sha256');
+  for (const layer of LAYERS) {
+    const pkg = siblingPkg(layer);
+    const floor = /^>=\s*(\d+)/.exec(String(pkg?.engines?.node ?? ''))?.[1];
+    hash.update(`${layer.id}\n${pkg?.version}\n≥${floor}\n${pkg?.private === true}\n`);
+    for (const rel of layer.docs) {
+      const source = docSource(layer, rel);
+      hash.update(`${rel}\n${source ?? ''}\n`);
+    }
+  }
+  return hash.digest('hex').slice(0, 16);
 }
 
 const LAYER_IDS = LAYERS.map((l) => l.id);
@@ -389,6 +404,28 @@ function main() {
   const llms = readFileSync(join(DIST, 'llms.txt'), 'utf8');
   const missingInLlms = [...expectedLocs, ...LAYERS.map((l) => l.repo)].filter((u) => !llms.includes(u));
   expect('llms.txt 覆盖全部页面与三个仓', missingInLlms.length === 0, `缺：${missingInLlms.join(', ')}`);
+
+  // ⑨ 构建戳：产物必须自曝来自哪三个仓的哪一版内容；改了仓没重建，content 对不上
+  const robotsText = readFileSync(join(DIST, 'robots.txt'), 'utf8');
+  const stamp = /# build: (.+)$/m.exec(robotsText)?.[1]?.trim() ?? '';
+  const stamped = /content=([0-9a-f]+)/.exec(stamp)?.[1] ?? '';
+  const expected = contentDigest();
+  expect('产物带构建戳（site / src / content）', /site=\S+ src=\S+ content=[0-9a-f]+/.test(stamp), `实际：${stamp || '（没有）'}`);
+  expect(
+    `内容指纹对账（${expected}）`,
+    stamped === expected,
+    `产物里是 ${stamped || '（没有）'} —— 三个仓的文档或版本改过但没重建`,
+  );
+  expect(
+    '构建戳列出了三个仓的提交',
+    (stamp.match(/src=(\S+)/)?.[1].split('/').filter(Boolean).length ?? 0) === 3,
+    `src 段不是 3 个仓：${stamp}`,
+  );
+  expect(
+    '页面里也带着同一枚构建戳',
+    readDist('/').includes(`build: ${stamp}`),
+    '首页 HTML 注释与 robots 的构建戳不一致',
+  );
 
   // ⑧ 防真空
   expect(

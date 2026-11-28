@@ -39,11 +39,13 @@
 | 文档页正文 | 各仓 Markdown 文件，构建时渲染 | 文件不在 / 没 H1 / 围栏没闭合 → 构建失败 |
 | 文档页目录 | 渲染时收集的 h2 / h3 | 同上 |
 
-因此**本仓必须与 `agentia` / `agentia-harness` / `agentia-service` 同级**（`../<id>/package.json`）。单独 clone 出来跑不起来 —— 这是刻意的：一个写着 `unknown` 的页面比没有页面更坏。
+因此构建时**四个仓必须同级**：本地就是这四个目录并排；CI 里四个仓都 checkout 到同一个 workspace，用 `SIBLINGS_ROOT` 指过去（见[文档同步](#文档同步)）。单独 clone 出来跑不起来 —— 这是刻意的：一个写着 `unknown` 的页面比没有页面更坏。
 
 ## 命令
 
 ```bash
+SIBLINGS_ROOT=/path/to/workspace  # 可选：三个仓不在 ../ 时指过去（CI 用）
+
 npm run build     # 生成 dist/（35 个页面 + 4 个静态文件）
 npm run check     # 对账（页面集合 / 版本 / 文档结构 / 键集镜像 / 链接 / sitemap / 私包）
 npm run verify    # build + check（部署前必过）
@@ -101,12 +103,70 @@ npx wrangler pages project create agentia-site
 
 部署后是 `https://agentia-site.pages.dev`。换域名改 `src/data.mjs` 的 `SITE.origin` 一处即可（`canonical` / `hreflang` / `sitemap` / `robots` 都从它派生）。
 
+## 文档同步
+
+官网的文档页是**构建时**从三个仓的 Markdown 现读的，所以「仓里改了文档 → 官网要重建」。四段链路：
+
+```
+agentia / agentia-harness / agentia-service
+        │  push main
+        ▼
+notify-site.yml（各仓自己的 workflow，需要 SITE_DISPATCH_TOKEN）
+        │  repository_dispatch: docs-changed
+        ▼
+agentia-site / deploy.yml
+   ① checkout 四个仓到同一 workspace
+   ② npm run verify（构建 + 对账）
+   ③ 比 content= 指纹，定时任务没变化就不发
+   ④ wrangler pages deploy → 等线上指纹变成这一次的
+        ▼
+https://agentia-site.pages.dev
+```
+
+`deploy.yml` 的四个触发面：本仓 push、`repository_dispatch`、`workflow_dispatch`、每 6 小时定时（兜底：源仓没配 token 也不会漏，最多晚 6 小时）。
+
+**构建戳**把「这一版来自哪三个提交、哪份内容」写进 `robots.txt` 与首页注释：
+
+```
+# build: site=6a2c525 src=2d3566c/44e32b4/e9e4d16 content=ff0eb0f990371f85
+```
+
+- `src=` 是三个仓的短提交；`content=` 是**文档正文 + 版本 + engines 的哈希**（`check` 独立重算，改文档没重建会红，未提交的本地改动也算）。
+- 线上是否已更新，只看 `curl -s https://agentia-site.pages.dev/robots.txt | grep content=`。部署 workflow 自己也等这一行变成新的才收工。
+
+### 要配的 secret
+
+| 配在哪 | 名字 | 用途 |
+|---|---|---|
+| `agentia-site` | `SOURCES_TOKEN` | 读三个源仓（`agentia-service` 是 private，`GITHUB_TOKEN` 读不到）——fine-grained PAT，三个仓 `Contents: Read` |
+| `agentia-site` | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | 发布到 Pages（与 agentia 官网同一个账号） |
+| 三个源仓各一份 | `SITE_DISPATCH_TOKEN` | 触发 agentia-site 的 `repository_dispatch` —— fine-grained PAT，只勾 `agentia-site`，`Contents: Read and write` |
+
+没配 `SITE_DISPATCH_TOKEN` 的仓，`notify-site` 只打一条 notice 就跳过，不会把 CI 弄红；官网靠 6 小时定时兜底。
+
+### 首次上线顺序
+
+```bash
+# 1. 建仓并推送（本仓）
+git remote add origin git@github.com:migoric/agentia-site.git && git push -u origin main
+
+# 2. 建 Pages 项目（只需一次）
+npx wrangler pages project create agentia-site
+
+# 3. 在 GitHub 上配好上表的 secret（先在 Settings → Developer settings 建两个 PAT）
+
+# 4. 手动跑一次部署 workflow（没有 dispatch 也能发）
+gh workflow run deploy --repo migoric/agentia-site
+```
+
+之后：改三个源仓的文档 → `notify-site` 触发 → 官网自动重建发布；改本仓模板/文案 → push 即发。
+
 ## 刻意不做
 
 - **不做内容协商与 `.md` 变体** —— `agentia` 官网已有每页 `.md`；本仓用 `llms.txt` 给 agent 一张地图就够，不做第二套发布管线。
 - **不翻译文档** —— 三个仓的文档只有中文一份，文档页标 `lang="zh-CN"` 并显式说明"正文为中文"；英文站只翻译站点自身的定位文案。
 - **不引框架、不加分析脚本、不做客户端 JS** —— 35 个页面构建一次、字节稳定、无运行时。
-- **不自动发布** —— 本仓没有 CI workflow；`npm run deploy` 手动跑，且先过 `verify`。
+- **不把文档搬进本仓** —— 文档只在三个源仓里，这里是构建时渲染的产物；所以同步靠触发，不靠手工复制。
 
 ## 加一页 / 加一个仓 / 加一篇文档
 

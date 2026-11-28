@@ -1,6 +1,6 @@
 {
   "name": "@migor/agentia-site",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Agentia 生态官网：一句定位的落地页 + 三仓详情 + 站内渲染文档（事实构建时从三仓现读）",
