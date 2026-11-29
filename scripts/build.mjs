@@ -8,7 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LAYERS, SITE } from '../src/data.mjs';
@@ -352,6 +352,14 @@ ${layers.map((l) => `- [${l.name}](${l.repo}) — v${l.version}${l.private ? ' (
 
   writeFileSync(join(DIST, 'favicon.svg'), FAVICON);
   written.push('favicon.svg');
+
+  // 手写/生成的静态资源（架构图 SVG 由 archify 导出后入库）
+  const assetsDir = join(ROOT, 'src/assets');
+  for (const file of readdirSync(assetsDir)) {
+    mkdirSync(join(DIST, 'assets'), { recursive: true });
+    writeFileSync(join(DIST, 'assets', file), readFileSync(join(assetsDir, file)));
+    written.push(join('assets', file));
+  }
 
   writeFileSync(
     join(DIST, 'sitemap.xml'),

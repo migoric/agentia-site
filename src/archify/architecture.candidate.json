@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Agentia 生态：一次调用怎么走",
+    "locale": "zh-CN",
+    "output": "architecture.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "backend": {
+          "label": "服务 / 库"
+        },
+        "external": {
+          "label": "外部"
+        },
+        "database": {
+          "label": "存储"
+        }
+      }
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "callers",
+      "type": "external",
+      "label": "调用方",
+      "sublabel": "应用 · 其他 agent · OpenAI SDK"
+    },
+    {
+      "id": "host",
+      "type": "backend",
+      "label": "业务宿主",
+      "sublabel": "@migor/agentia-service",
+      "tag": "租户 · 鉴权 · 意图路由"
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "引擎",
+      "sublabel": "@migor/agentia",
+      "tag": "run 循环 · 四类能力",
+      "emphasis": true
+    },
+    {
+      "id": "harness",
+      "type": "backend",
+      "label": "判据层",
+      "sublabel": "@migor/agentia-harness",
+      "tag": "资产（Markdown + 锁）· 评测 · RSI"
+    },
+    {
+      "id": "models",
+      "type": "external",
+      "label": "模型 API",
+      "sublabel": "Anthropic · 兼容端点"
+    },
+    {
+      "id": "mcp",
+      "type": "external",
+      "label": "MCP 服务",
+      "sublabel": "外部工具与资源"
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "任务 / 会话",
+      "sublabel": "PG · Redis · SQLite"
+    },
+    {
+      "id": "sinks",
+      "type": "database",
+      "label": "trace / 指标",
+      "sublabel": "JSONL · OTLP · 自定义"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "你的进程",
+      "wraps": [
+        "host",
+        "engine"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "callers-host",
+      "from": "callers",
+      "to": "host",
+      "label": "HTTP · A2A",
+      "variant": "emphasis"
+    },
+    {
+      "id": "host-engine",
+      "from": "host",
+      "to": "engine",
+      "label": "调 run"
+    },
+    {
+      "id": "host-store",
+      "from": "host",
+      "to": "store",
+      "label": "租户 / 意图绑定"
+    },
+    {
+      "id": "engine-store",
+      "from": "engine",
+      "to": "store",
+      "label": "读写任务 / 会话"
+    },
+    {
+      "id": "engine-models",
+      "from": "engine",
+      "to": "models",
+      "label": "调模型"
+    },
+    {
+      "id": "engine-mcp",
+      "from": "engine",
+      "to": "mcp",
+      "label": "工具调用"
+    },
+    {
+      "id": "engine-sinks",
+      "from": "engine",
+      "to": "sinks",
+      "label": "trace · 成本 · 指标",
+      "variant": "dashed"
+    },
+    {
+      "id": "harness-engine",
+      "from": "harness",
+      "to": "engine",
+      "label": "跑评测 · 收 trace"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "引擎",
+      "items": [
+        "一次 run 一棵 trace 树",
+        "四类能力：工具 / 子 agent / 技能 / MCP",
+        "挂起 · 审批 · 恢复"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "业务宿主",
+      "items": [
+        "A2A、OpenAI 兼容、原生端点",
+        "租户 / 鉴权 / 任务级授权",
+        "意图路由：服务自己选 agent"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "判据层",
+      "items": [
+        "资产带锁：可 diff、可回滚",
+        "断言只来自 trace 与最终文本",
+        "RSI：归因 → 提案 → 验证 → 采纳"
+      ]
+    }
+  ]
+}

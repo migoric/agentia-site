@@ -126,17 +126,6 @@ function layerCard(layer, t) {
         </article>`;
 }
 
-function archCard(node, cls, chips) {
-  const body = chips
-    ? `<p class="arch2-chips">${node.items.map((item) => `<span class="arch2-chip">${esc(item)}</span>`).join('')}</p>`
-    : `<ul class="arch2-list">${node.items.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>`;
-  const pkg = node.pkg ? ` <code>${esc(node.pkg)}</code>` : '';
-  return `        <div class="arch2-card ${cls}">
-          <p class="arch2-role">${esc(node.role)}${pkg}</p>
-          ${body}
-        </div>`;
-}
-
 function homePage({ t, layers }) {
   const upper = layers.filter((l) => l.id !== 'agentia');
   const engine = layers.find((l) => l.id === 'agentia');
@@ -154,19 +143,12 @@ function homePage({ t, layers }) {
 
     <section class="wrap section">
 ${sectionHead(t.kickers.arch, t.home.archHeading, t.home.archLede)}
-      <figure class="arch2">
-${archCard(t.home.arch.caller, 'arch2-caller', true)}
-        <p class="arch2-arrow"><span>${esc(t.home.arch.linkCall)}</span><i aria-hidden="true">↓</i></p>
-${archCard(t.home.arch.host, 'arch2-host', false)}
-        <p class="arch2-arrow"><span>${esc(t.home.arch.linkRun)}</span><i aria-hidden="true">↓</i></p>
-${archCard(t.home.arch.engine, 'arch2-engine', false)}
-        <p class="arch2-arrow"><span>${esc(t.home.arch.linkIo)}</span><i aria-hidden="true">↓</i></p>
-${archCard(t.home.arch.externals, 'arch2-externals', true)}
-        <aside class="arch2-side">
-          <p class="arch2-note">${esc(t.home.arch.sideNote)}</p>
-${archCard(t.home.arch.harness, 'arch2-harness', false)}
-        </aside>
-        <figcaption class="arch2-caption">${esc(t.home.arch.caption)}</figcaption>
+      <figure class="archify">
+        <div class="archify-scroll">
+          <img src="/assets/architecture.svg" alt="${esc(t.home.arch.alt)}" width="1094" height="644" loading="lazy" decoding="async">
+        </div>
+        <figcaption class="arch2-caption">${esc(t.home.arch.caption)} · <a href="/assets/architecture.svg" target="_blank" rel="noopener">${esc(t.home.arch.open)}</a></figcaption>
+        <p class="archify-hint" aria-hidden="true">← ${esc(t.home.arch.hint)}</p>
       </figure>
     </section>
 

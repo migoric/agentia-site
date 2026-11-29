@@ -75,6 +75,20 @@ npm run deploy    # verify + wrangler pages deploy（Cloudflare Pages 项目 age
 - 链接会被改写：指向**站内已渲染文档**的链接改成本站页面（带锚点），其余相对链接指回 GitHub 的 blob/tree（按磁盘事实判断文件还是目录），图片指回 raw。
 - 刻意不用第三方解析器：本仓零依赖，且渲染结果由第 ③ 类对账盯着，比"引一个 parser 就完事"更可控。
 
+## 架构图
+
+首页那张图不是手画的 SVG，是 [archify](https://github.com/tt-a1i/archify) 生成的：
+
+- 输入：`src/archify/architecture.candidate.json`（节点、连线、边界、图例的唯一真源）
+- 产物：`src/assets/architecture.svg`（dark 主题，入库；`check` 会核对它在场且 >50KB）
+- 重生成（archify 3.3.x）：
+
+  ```bash
+  node <archify>/bin/archify.mjs export-svg architecture     src/archify/architecture.candidate.json src/assets/architecture.svg --theme dark
+  ```
+
+改图只改 candidate，别手改 SVG —— 手改的图下次重生成就丢了。移动端不缩放整张图（会缩成 2px 字），改成横向滑动 + 「看原图」链接。
+
 ## 结构
 
 ```

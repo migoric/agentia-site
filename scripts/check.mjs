@@ -145,7 +145,7 @@ const CANONICAL = [
 const NOT_FOUND = [`${zh.prefix}/404.html`, `${en.prefix}/404.html`];
 const ALL_PAGES = [...CANONICAL, ...DOC_PATHS, ...NOT_FOUND];
 // 站内绝对路径里的静态资源（不是页面）：链接检查要认它们，否则 favicon 会被判成坏链。
-const ASSETS = new Set(['/favicon.svg']);
+const ASSETS = new Set(['/favicon.svg', '/assets/architecture.svg']);
 
 const idCache = new Map();
 function idSetOf(page) {
