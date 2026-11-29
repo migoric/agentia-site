@@ -130,10 +130,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if npx --yes wrangler@4.131.0 pages project list 2>/dev/null | grep -qw agentia-site; then
+          if npx --yes wrangler@4.169.0 pages project list 2>/dev/null | grep -qw agentia-site; then
             echo "项目已存在"
           else
-            npx --yes wrangler@4.131.0 pages project create agentia-site --production-branch main
+            npx --yes wrangler@4.169.0 pages project create agentia-site --production-branch main
           fi
 
       - name: 发布到 Cloudflare Pages
@@ -142,7 +142,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4.131.0 pages deploy dist --project-name=agentia-site
+        run: npx --yes wrangler@4.169.0 pages deploy dist --project-name=agentia-site
 
       - name: 等线上换成这一次的构建
         if: steps.decide.outputs.deploy == 'true'
