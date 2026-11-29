@@ -57,16 +57,17 @@ jobs:
             echo "  修：pbpaste | tr -d '[:space:]' | gh secret set CLOUDFLARE_API_TOKEN --repo migoric/agentia-site"
             exit 1
           fi
+          # 格式只警告、不拦截：Cloudflare 的 token 形态可能变，真正的判据是下面的 verify
           if ! printf '%s' "$CF_TOKEN" | grep -Eq '^[A-Za-z0-9_-]{40}$'; then
-            echo "::error::不是 40 位字母数字（实际 ${len} 位）—— 多半复制成了 token 名称/ID 而不是值"
-            exit 1
+            echo "::warning::长度 ${len} 不是常见的 40 位 —— 如果正好 32 位，那是 Token ID，不是 Token value"
           fi
           code=$(curl -s -o /tmp/cf-verify.json -w '%{http_code}' \
             -H "Authorization: Bearer ${CF_TOKEN}" \
             https://api.cloudflare.com/client/v4/user/tokens/verify)
           echo "verify HTTP ${code}"
           if [ "$code" != "200" ]; then
-            echo "::error::Cloudflare 不认这个 token（HTTP ${code}）：$(head -c 300 /tmp/cf-verify.json)"
+            echo "::error::Cloudflare 不认这个 token（HTTP ${code}，长度 ${len}）：$(head -c 300 /tmp/cf-verify.json)"
+            echo "  排查：① 值是 40 位 Token value 而不是 32 位 Token ID；② token 已被撤销/过期；③ 复制时带了空白"
             exit 1
           fi
           pages_code=$(curl -s -o /tmp/cf-pages.json -w '%{http_code}' \
