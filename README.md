@@ -101,7 +101,7 @@ npm run deploy
 npx wrangler pages project create agentia-site
 ```
 
-部署后是 `https://agentia-site.pages.dev`。换域名改 `src/data.mjs` 的 `SITE.origin` 一处即可（`canonical` / `hreflang` / `sitemap` / `robots` 都从它派生）。
+部署后是 `https://agentia-site-bx6.pages.dev`（`agentia-site.pages.dev` 这个子域已被别人占用，Cloudflare 自动加了 `-bx6`）。换自定义域名时改 `src/data.mjs` 的 `SITE.origin` 与 `.github/workflows/deploy.yml` 的两处探测地址（`canonical` / `hreflang` / `sitemap` / `robots` 都从它派生）。
 
 ## 文档同步
 
@@ -120,7 +120,7 @@ agentia-site / deploy.yml
    ③ 比 content= 指纹，定时任务没变化就不发
    ④ wrangler pages deploy → 等线上指纹变成这一次的
         ▼
-https://agentia-site.pages.dev
+https://agentia-site-bx6.pages.dev
 ```
 
 `deploy.yml` 的四个触发面：本仓 push、`repository_dispatch`、`workflow_dispatch`、**每小时**定时（兜底：源仓没配 dispatch token 也不会漏）。
@@ -134,7 +134,7 @@ https://agentia-site.pages.dev
 ```
 
 - `src=` 是三个仓的短提交；`content=` 是**文档正文 + 版本 + engines 的哈希**（`check` 独立重算，改文档没重建会红，未提交的本地改动也算）。
-- 线上是否已更新，只看 `curl -s https://agentia-site.pages.dev/robots.txt | grep content=`。部署 workflow 自己也等这一行变成新的才收工。
+- 线上是否已更新，只看 `curl -s https://agentia-site-bx6.pages.dev/robots.txt | grep content=`。部署 workflow 自己也等这一行变成新的才收工。
 
 ### 要配的 secret
 

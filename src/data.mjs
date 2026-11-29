@@ -8,7 +8,7 @@
 // 两版必须键集相同（scripts/check.mjs 守）。
 
 export const SITE = {
-  origin: 'https://agentia-site.pages.dev',
+  origin: 'https://agentia-site-bx6.pages.dev',
   repo: 'https://github.com/migoric/agentia-site',
   githubOrg: 'https://github.com/migoric',
 };
