@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// 对账：dist/ 里的双语站点 + 19 个文档页必须仍然说着三个仓的当下事实。
+// 对账：dist/ 里的双语站点 + 全部文档页必须仍然说着本仓 content/ 与三个仓的当下事实。
 //
-// 独立重算（不 import build.mjs / markdown.mjs）：版本、engines、文档标题都重新从兄弟仓读，
-// 文档页的结构（代码块 / h2 / h3 / 表格）与源文件逐项对照，所以「改了 Markdown 却没重建」会在这里红。
+// 独立重算（不 import build.mjs / markdown.mjs）：文档正文重新从 content/ 读，版本、engines
+// 重新从兄弟仓读，文档页的结构（代码块 / h2 / h3 / 表格）与源文件逐项对照，所以
+// 「改了 Markdown 却没重建」会在这里红。
 //
 // 检查八类事：
-// ① 页面集合（站点 14 + 文档 19 + 2 个 404）
+// ① 页面集合（站点 14 + 全部文档 + 2 个 404）
 // ② 版本 / Node / 文档标题对账
 // ③ 文档页结构对账：围栏数、h2 / h3 数、表格数必须与源文件一致；页内锚点全部可解析
 // ④ 中英键集镜像
@@ -25,6 +26,7 @@ import { zh } from '../src/content/zh.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const SIBLINGS = process.env.SIBLINGS_ROOT ? resolve(process.env.SIBLINGS_ROOT) : resolve(ROOT, '..');
+const CONTENT = join(ROOT, 'content');
 const DIST = join(ROOT, 'dist');
 
 const esc = (value) =>
@@ -80,7 +82,7 @@ const docPathOf = (layerId, relPath) => {
 };
 
 function docSource(layer, relPath) {
-  const file = join(SIBLINGS, layer.id, relPath);
+  const file = join(CONTENT, layer.id, relPath);
   return existsSync(file) ? readFileSync(file, 'utf8') : null;
 }
 
@@ -157,7 +159,7 @@ function idSetOf(page) {
 }
 
 function main() {
-  console.log('检查 dist/ 与三个仓的当下事实：');
+  console.log('检查 dist/ 与 content/、三个仓版本的当下事实：');
 
   const html = new Map();
   const missing = ALL_PAGES.filter((p) => readDist(p) === null);
@@ -405,7 +407,7 @@ function main() {
   const missingInLlms = [...expectedLocs, ...LAYERS.map((l) => l.repo)].filter((u) => !llms.includes(u));
   expect('llms.txt 覆盖全部页面与三个仓', missingInLlms.length === 0, `缺：${missingInLlms.join(', ')}`);
 
-  // ⑨ 构建戳：产物必须自曝来自哪三个仓的哪一版内容；改了仓没重建，content 对不上
+  // ⑨ 构建戳：产物必须自曝文档内容的指纹；改了 content/ 却没重建，指纹对不上
   const robotsText = readFileSync(join(DIST, 'robots.txt'), 'utf8');
   const stamp = /# build: (.+)$/m.exec(robotsText)?.[1]?.trim() ?? '';
   const stamped = /content=([0-9a-f]+)/.exec(stamp)?.[1] ?? '';

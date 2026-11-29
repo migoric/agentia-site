@@ -10,8 +10,10 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
-    "verify": "npm run build && npm run check",
+    "verify": "npm run docs:check && npm run build && npm run check",
     "preview": "node scripts/serve.mjs",
-    "deploy": "npm run verify && npx --yes wrangler@4.169.0 pages deploy dist --project-name=agentia-hub"
+    "deploy": "npm run verify && npx --yes wrangler@4.169.0 pages deploy dist --project-name=agentia-hub",
+    "docs:import": "node scripts/docs.mjs --import",
+    "docs:check": "node scripts/docs.mjs --check"
   }
 }

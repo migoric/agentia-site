@@ -46,7 +46,7 @@ export const zh = {
     backHome: '回首页',
     home: '首页',
     toc: '本页目录',
-    source: '在 GitHub 查看原文',
+    source: '在 GitHub 编辑本页',
     chinese: '中文',
   },
 
@@ -217,8 +217,8 @@ export const zh = {
   docs: {
     kicker: '文档',
     title: '文档',
-    lede: '19 篇，构建时从各仓 Markdown 渲染。',
-    note: '正文为中文；每页都能跳 GitHub 原文。',
+    lede: '产品文档正文住本仓 content/，构建时渲染成页面。',
+    note: '正文为中文；每页都能在 GitHub 上直接改。',
     docCountLabel: (n) => `${n} 篇`,
   },
 
@@ -228,7 +228,7 @@ export const zh = {
   },
 
   footer: {
-    about: '文档与版本在构建时从三个仓现读；本站只做路由。',
+    about: '文档住本仓 content/；版本与 Node 下限从三个仓现读。',
     pagesLabel: '页面',
     reposLabel: '仓库',
     buildLabel: '本仓',

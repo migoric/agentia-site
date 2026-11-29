@@ -46,7 +46,7 @@ export const en = {
     backHome: 'Back home',
     home: 'Home',
     toc: 'On this page',
-    source: 'View source on GitHub',
+    source: 'Edit this page on GitHub',
     chinese: 'Chinese',
   },
 
@@ -217,8 +217,8 @@ export const en = {
   docs: {
     kicker: 'Docs',
     title: 'Docs',
-    lede: '19 pages, rendered from the repo Markdown at build time.',
-    note: 'Written in Chinese; every page links to the original on GitHub.',
+    lede: 'Product docs live in this repo content/ and are rendered at build time.',
+    note: 'Written in Chinese; every page can be edited directly on GitHub.',
     docCountLabel: (n) => `${n} pages`,
   },
 
@@ -228,7 +228,7 @@ export const en = {
   },
 
   footer: {
-    about: 'Docs and versions are read from the three repos at build time; this site only routes.',
+    about: 'Docs live in this repo; versions and Node floors are read from the three repos.',
     pagesLabel: 'Pages',
     reposLabel: 'Repos',
     buildLabel: 'This site',

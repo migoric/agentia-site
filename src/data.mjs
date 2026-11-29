@@ -22,15 +22,20 @@ export const LAYERS = [
     site: 'https://agentia-web.pages.dev',
     npm: 'https://www.npmjs.com/package/@migor/agentia',
     install: ['npx @migor/cli create my-app'],
+    // 顺序即文档地图上的顺序：先入门，再能力面，最后运维与来由。
+    // 不在清单里的 docs/plans/ 与 docs/reviews/ 是内部工程记录，不进官网。
     docs: [
       'README.md',
       'docs/usage-guide.md',
       'docs/deployment.md',
-      'docs/eval-gate.md',
-      'docs/observability.md',
-      'docs/database.md',
       'docs/frameworks.md',
+      'docs/guards.md',
+      'docs/observability.md',
+      'docs/eval-gate.md',
+      'docs/database.md',
       'docs/multi-replica.md',
+      'docs/articles/trace-first.md',
+      'docs/roadmap.md',
     ],
   },
   {
@@ -47,6 +52,7 @@ export const LAYERS = [
       'docs/rsi.md',
       'docs/operations.md',
       'docs/invariants.md',
+      'docs/storage.md',
     ],
   },
   {

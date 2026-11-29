@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// 构建：双语站点 + 站内渲染的文档页。事实（版本 / engines / private / 文档内容）全部从三个兄弟仓现读。
+// 构建：双语站点 + 站内渲染的文档页。文档正文住本仓 content/，版本类事实从三个兄弟仓现读。
 //
 // 三条刻意的约束：
 // ① 版本与 engines 不写死：读兄弟仓 package.json；读不到、包名对不上、engines 不是 >=N 形态，一律失败。
-// ② 文档页正文不手抄：构建时把各仓 Markdown 渲染成 HTML；文件不在、没有 H1、围栏没闭合，一律失败。
+// ② 文档页正文住本仓 content/<layer>/<relPath>，与仓内相对路径一一对应；渲染时不做任何改写。
+//    文件不在、没有 H1、围栏没闭合，一律失败。
 // ③ 产物确定性：构建戳只取 GITHUB_SHA 或字面量 local，同一输入两次构建字节相同。
 
 import { createHash } from 'node:crypto';
@@ -21,6 +22,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 // 本地是「三个仓与本仓同级」；CI 里四个仓都 checkout 到同一个 workspace，用 SIBLINGS_ROOT 指过去。
 const SIBLINGS = process.env.SIBLINGS_ROOT ? resolve(process.env.SIBLINGS_ROOT) : resolve(ROOT, '..');
+// 文档正文的真源：本仓 content/<layer>/<relPath>，与各仓内相对路径一一对应。
+const CONTENT = join(ROOT, 'content');
 const DIST = join(ROOT, 'dist');
 const BRANCH = 'main';
 
@@ -143,29 +146,32 @@ function main() {
     const target = resolveRelative(relPath, pathPart);
 
     if (kind === 'image') {
-      return `https://raw.githubusercontent.com/migoric/${layer.id}/${BRANCH}/${target}`;
+      // 图片随文档一起住本仓 content/，不再回源仓取
+      return `https://raw.githubusercontent.com/migoric/agentia-site/${BRANCH}/content/${layer.id}/${target}`;
     }
 
     const own = docIndex.get(`${layer.id}:${target}`);
     if (own) return `${own}${fragment}`;
 
-    // 不在我们的文档集里：指回仓内。文件还是目录按磁盘事实判，不靠扩展名猜。
-    const abs = join(SIBLINGS, layer.id, target);
+    // 不在我们的文档集里：指回源仓。文件还是目录按磁盘事实判，不靠扩展名猜。
+    // 先看本仓 content（文档集之外的本地副本），再看源仓，两边都没有就当文件。
+    const localCopy = join(CONTENT, layer.id, target);
+    const abs = existsSync(localCopy) ? localCopy : join(SIBLINGS, layer.id, target);
     const isDir = existsSync(abs) && statSync(abs).isDirectory();
     return `${layer.repo}/${isDir ? 'tree' : 'blob'}/${BRANCH}/${target}${fragment}`;
   };
 
   for (const layer of layers) {
     layer.docsFiles = layer.docs.map((relPath) => {
-      const file = join(SIBLINGS, layer.id, relPath);
+      const file = join(CONTENT, layer.id, relPath);
       if (!existsSync(file)) {
-        fail(`文档清单里的 ${layer.id}/${relPath} 不存在 —— src/data.mjs 写了一个不存在的文件`);
+        fail(`文档清单里的 content/${layer.id}/${relPath} 不存在 —— src/data.mjs 写了一个不存在的文件`);
       }
 
       const source = readFileSync(file, 'utf8');
       const heading = source.split('\n').find((line) => line.startsWith('# '));
       if (!heading) {
-        fail(`${layer.id}/${relPath} 没有 H1 标题 —— 文档地图没法给它一行字，也不该退化成文件名`);
+        fail(`content/${layer.id}/${relPath} 没有 H1 标题 —— 文档地图没法给它一行字，也不该退化成文件名`);
       }
 
       const rendered = renderMarkdown(source, { resolveHref: makeResolver(layer, relPath) });
@@ -177,7 +183,8 @@ function main() {
         source,
         title: heading.replace(/^#\s+/, '').replace(/[*`]/g, '').trim(),
         path: docPath(layer.id, relPath),
-        sourceUrl: `${layer.repo}/blob/${BRANCH}/${relPath}`,
+        // 「原文」现在就在本仓：链接指向 content/ 下的那一份，而不是源仓
+        sourceUrl: `${SITE.repo}/blob/${BRANCH}/content/${layer.id}/${relPath}`,
         body,
         headings: rendered.headings.filter((h) => h.level === 2 || h.level === 3),
       };
@@ -330,10 +337,12 @@ function main() {
 
   const llms = `# Agentia 生态 / Agentia ecosystem
 
-> 三个仓，一套 agent 工程：引擎、判据层、业务宿主。本站只做路由，正文在各仓真源；
-> 文档页在构建时从各仓 Markdown 渲染，标题与目录现算。
-> Three repos, one agent stack. This site only routes; doc pages are rendered from each
-> repo's Markdown at build time.
+> 三个仓，一套 agent 工程：引擎、判据层、业务宿主。本站是这套工程的文档真源：
+> 产品文档正文住本仓 content/，页面在构建时渲染；版本与 Node 下限仍从三个仓的
+> package.json 现读，不手抄。
+> Three repos, one agent stack. This site is the documentation source of truth: doc
+> bodies live in content/ and are rendered at build time; versions are read from each
+> repo's package.json.
 
 ## 页面 / Pages
 
