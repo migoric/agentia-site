@@ -282,32 +282,83 @@ h1 em {
 }
 
 /* ---------- 架构图 ---------- */
-.arch-row {
+.arch2 {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  column-gap: 44px;
+  row-gap: 0;
+  margin: 0;
 }
 
-.arch-row.single {
-  grid-template-columns: minmax(0, 1fr);
+/* 显式落到第 1 列：不加这条，auto-placement 会按行填，箭头会被塞进右列 */
+.arch2 > .arch2-card,
+.arch2 > .arch2-arrow {
+  grid-column: 1;
 }
 
-.arch-node {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 18px 20px;
+.arch2-card {
+  padding: 15px 18px;
   border: 1px solid var(--border);
   border-radius: 2px;
   background: var(--card);
 }
 
-.arch-engine {
+.arch2-engine {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   border-color: var(--ice-border);
   background: linear-gradient(180deg, rgba(52, 203, 224, 0.07), rgba(17, 17, 19, 0.9));
 }
 
-.arch-role {
+.arch2-harness {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: transparent;
+}
+
+/* 旁挂卡片与引擎同行：显式落到第 5 行第 2 列（flow 的第 5 行就是引擎） */
+.arch2-side {
+  position: relative;
+  grid-column: 2;
+  grid-row: 5;
+  align-self: center;
+}
+
+.arch2-side::before {
+  content: "";
+  position: absolute;
+  left: -40px;
+  top: 50%;
+  width: 32px;
+  border-top: 1px dashed rgba(52, 203, 224, 0.45);
+}
+
+.arch2-side::after {
+  content: "←";
+  position: absolute;
+  left: -46px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--mono);
+  font-size: 16px;
+  color: var(--ice);
+}
+
+.arch2-note {
+  margin-bottom: 8px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.arch2-role {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.1em;
@@ -315,30 +366,70 @@ h1 em {
   color: var(--steel);
 }
 
-.arch-node code {
+/* 包名不是缩写：@migor/agentia 不能被 uppercase 成 @MIGOR/AGENTIA */
+.arch2-role code {
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-size: 11.5px;
+  color: var(--faint);
   background: none;
   padding: 0;
-  font-size: 13.5px;
-  color: var(--text);
 }
 
-.arch-cols {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+.arch2-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
 }
 
-.arch-col {
+.arch2-list li::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--ice);
+}
+
+.arch2-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.arch2-chip {
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: var(--bg-alt);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.arch2-arrow {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
 }
 
-.arch-link {
-  font-family: var(--mono);
-  font-size: 12px;
+.arch2-arrow i {
+  font-style: normal;
+  font-size: 13px;
   color: var(--steel);
-  text-align: center;
+}
+
+.arch2-caption {
+  grid-column: 1 / -1;
+  max-width: 80ch;
+  margin-top: 18px;
+  font-size: 12.5px;
+  color: var(--faint);
 }
 
 /* ---------- 三仓卡 ---------- */
@@ -1144,8 +1235,21 @@ pre code {
     font-size: 13px;
   }
 
-  .arch-cols {
+  .arch2 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arch2-side {
+    grid-column: 1;
+    grid-row: auto;
+    margin-top: 26px;
+    padding-top: 22px;
+    border-top: 1px dashed var(--border-strong);
+  }
+
+  .arch2-side::before,
+  .arch2-side::after {
+    content: none;
   }
 
   .quick-list a {
