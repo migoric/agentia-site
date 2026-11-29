@@ -57,9 +57,10 @@ jobs:
             echo "  修：pbpaste | tr -d '[:space:]' | gh secret set CLOUDFLARE_API_TOKEN --repo migoric/agentia-site"
             exit 1
           fi
-          # 格式只警告、不拦截：Cloudflare 的 token 形态可能变，真正的判据是下面的 verify
-          if ! printf '%s' "$CF_TOKEN" | grep -Eq '^[A-Za-z0-9_-]{40}$'; then
-            echo "::warning::长度 ${len} 不是常见的 40 位 —— 如果正好 32 位，那是 Token ID，不是 Token value"
+          # 格式只警告、不拦截：Cloudflare 的 token 形态会变（40 位无前缀 / cfut_ 前缀 / …），
+          # 真正的判据是下面的 verify。32 位是 Token ID，不是 Token value。
+          if ! printf '%s' "$CF_TOKEN" | grep -Eq '^(cfut_[A-Za-z0-9]+|[A-Za-z0-9_-]{40})$'; then
+            echo "::warning::token 形态不常见（长度 ${len}）—— 如果正好 32 位，那是 Token ID，不是 Token value"
           fi
           code=$(curl -s -o /tmp/cf-verify.json -w '%{http_code}' \
             -H "Authorization: Bearer ${CF_TOKEN}" \
