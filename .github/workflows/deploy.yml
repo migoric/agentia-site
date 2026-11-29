@@ -45,6 +45,40 @@ jobs:
             exit 1
           fi
 
+      - name: 检查 Cloudflare token 本体（只报长度与格式，不打印值）
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          len=${#CF_TOKEN}
+          echo "token 长度：${len}"
+          if printf '%s' "$CF_TOKEN" | grep -q '[[:space:]]'; then
+            echo "::error::secret 里有空白字符（粘贴时带了换行/空格，Cloudflare 会判 Authorization header 格式非法 6111）"
+            echo "  修：pbpaste | tr -d '[:space:]' | gh secret set CLOUDFLARE_API_TOKEN --repo migoric/agentia-site"
+            exit 1
+          fi
+          if ! printf '%s' "$CF_TOKEN" | grep -Eq '^[A-Za-z0-9_-]{40}$'; then
+            echo "::error::不是 40 位字母数字（实际 ${len} 位）—— 多半复制成了 token 名称/ID 而不是值"
+            exit 1
+          fi
+          code=$(curl -s -o /tmp/cf-verify.json -w '%{http_code}' \
+            -H "Authorization: Bearer ${CF_TOKEN}" \
+            https://api.cloudflare.com/client/v4/user/tokens/verify)
+          echo "verify HTTP ${code}"
+          if [ "$code" != "200" ]; then
+            echo "::error::Cloudflare 不认这个 token（HTTP ${code}）：$(head -c 300 /tmp/cf-verify.json)"
+            exit 1
+          fi
+          pages_code=$(curl -s -o /tmp/cf-pages.json -w '%{http_code}' \
+            -H "Authorization: Bearer ${CF_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects")
+          echo "Pages 权限 HTTP ${pages_code}"
+          if [ "$pages_code" != "200" ]; then
+            echo "::error::token 有效但读不了 Pages（HTTP ${pages_code}）—— 检查权限是否为 Account → Cloudflare Pages → Edit，且账号资源包含 ${CF_ACCOUNT}"
+            exit 1
+          fi
+          echo "✓ token 有效且能访问 Pages"
+
       - name: Checkout 本仓
         uses: actions/checkout@v4
         with:
