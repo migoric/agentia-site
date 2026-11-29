@@ -50,7 +50,7 @@ npm run build     # 生成 dist/（35 个页面 + 4 个静态文件）
 npm run check     # 对账（页面集合 / 版本 / 文档结构 / 键集镜像 / 链接 / sitemap / 私包）
 npm run verify    # build + check（部署前必过）
 npm run preview   # node:http 起 dist/，默认 127.0.0.1:4321
-npm run deploy    # verify + wrangler pages deploy（Cloudflare Pages 项目 agentia-site）
+npm run deploy    # verify + wrangler pages deploy（Cloudflare Pages 项目 agentia-hub）
 ```
 
 ## 八类对账（每类都有反向验证）
@@ -98,10 +98,10 @@ npm run deploy
 与 `agentia` 官网用同一个 Cloudflare Pages 账号、同一个 wrangler 版本（`4.131.0`，两边刻意钉死同一条部署链）。首次需要先建项目：
 
 ```bash
-npx wrangler pages project create agentia-site
+npx wrangler pages project create agentia-hub
 ```
 
-部署后是 `https://agentia-site-bx6.pages.dev`（`agentia-site.pages.dev` 这个子域已被别人占用，Cloudflare 自动加了 `-bx6`）。换自定义域名时改 `src/data.mjs` 的 `SITE.origin` 与 `.github/workflows/deploy.yml` 的两处探测地址（`canonical` / `hreflang` / `sitemap` / `robots` 都从它派生）。
+部署后是 `https://agentia-hub.pages.dev`（`agentia-site.pages.dev` 与 `agentia.pages.dev` 都已被别人占用；Pages 主机名全局唯一，项目名只在账号内唯一）。换自定义域名时改 `src/data.mjs` 的 `SITE.origin` 与 `.github/workflows/deploy.yml` 的两处探测地址（`canonical` / `hreflang` / `sitemap` / `robots` 都从它派生）。
 
 ## 文档同步
 
@@ -120,7 +120,7 @@ agentia-site / deploy.yml
    ③ 比 content= 指纹，定时任务没变化就不发
    ④ wrangler pages deploy → 等线上指纹变成这一次的
         ▼
-https://agentia-site-bx6.pages.dev
+https://agentia-hub.pages.dev
 ```
 
 `deploy.yml` 的四个触发面：本仓 push、`repository_dispatch`、`workflow_dispatch`、**每小时**定时（兜底：源仓没配 dispatch token 也不会漏）。
@@ -134,7 +134,7 @@ https://agentia-site-bx6.pages.dev
 ```
 
 - `src=` 是三个仓的短提交；`content=` 是**文档正文 + 版本 + engines 的哈希**（`check` 独立重算，改文档没重建会红，未提交的本地改动也算）。
-- 线上是否已更新，只看 `curl -s https://agentia-site-bx6.pages.dev/robots.txt | grep content=`。部署 workflow 自己也等这一行变成新的才收工。
+- 线上是否已更新，只看 `curl -s https://agentia-hub.pages.dev/robots.txt | grep content=`。部署 workflow 自己也等这一行变成新的才收工。
 
 ### 要配的 secret
 

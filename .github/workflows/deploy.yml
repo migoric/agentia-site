@@ -112,7 +112,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           want=$(grep -o 'content=[0-9a-f]*' dist/robots.txt | head -1)
-          live=$(curl -fsS --max-time 20 https://agentia-site-bx6.pages.dev/robots.txt 2>/dev/null | grep -o 'content=[0-9a-f]*' | head -1 || true)
+          live=$(curl -fsS --max-time 20 https://agentia-hub.pages.dev/robots.txt 2>/dev/null | grep -o 'content=[0-9a-f]*' | head -1 || true)
           echo "本次：${want}"
           echo "线上：${live:-（还没有线上版本）}"
           echo "WANT=$want" >> "$GITHUB_ENV"
@@ -130,10 +130,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if npx --yes wrangler@4.169.0 pages project list 2>/dev/null | grep -qw agentia-site; then
+          if npx --yes wrangler@4.169.0 pages project list 2>/dev/null | grep -qw agentia-hub; then
             echo "项目已存在"
           else
-            npx --yes wrangler@4.169.0 pages project create agentia-site --production-branch main
+            npx --yes wrangler@4.169.0 pages project create agentia-hub --production-branch main
           fi
 
       - name: 发布到 Cloudflare Pages
@@ -142,14 +142,14 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4.169.0 pages deploy dist --project-name=agentia-site
+        run: npx --yes wrangler@4.169.0 pages deploy dist --project-name=agentia-hub
 
       - name: 等线上换成这一次的构建
         if: steps.decide.outputs.deploy == 'true'
         run: |
           got=""
           for _ in $(seq 1 30); do
-            got=$(curl -fsS --max-time 20 https://agentia-site-bx6.pages.dev/robots.txt | grep -o 'content=[0-9a-f]*' | head -1 || true)
+            got=$(curl -fsS --max-time 20 https://agentia-hub.pages.dev/robots.txt | grep -o 'content=[0-9a-f]*' | head -1 || true)
             if [ -n "$WANT" ] && [ "$got" = "$WANT" ]; then
               echo "✓ 线上已更新：$got"
               exit 0
