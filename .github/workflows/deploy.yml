@@ -103,7 +103,22 @@ jobs:
         working-directory: agentia-site
         env:
           SIBLINGS_ROOT: ${{ github.workspace }}
-        run: npm run verify
+          EVENT: ${{ github.event_name }}
+        run: |
+          # 非 push 的三条路（schedule / repository_dispatch / workflow_dispatch）
+          # 只负责「把源仓最新内容发上去」，先以源仓为准把副本拉平。
+          #
+          # 为什么必须有这一步：这三条路都不经过人的同步动作，而 docs:check 要求
+          # 「本仓副本与源仓逐字相同」。源仓一发版，副本就落后，于是每小时兜底都
+          # 红在「N 篇与本仓不一致」—— 兜底永远不会自愈，官网就停在上次手工同步
+          # 的那一刻（2026-11-30 实测：连续 3 次 schedule 全红，站点停在 11-29）。
+          #
+          # push 这条路刻意保持严格：本仓是被改的一方，副本与源仓不一致就该红，
+          # 那是「该跑 docs:import 了」的提醒，不该在 CI 里被悄悄抹平。
+          if [ "$EVENT" != "push" ]; then
+            npm run docs:import
+          fi
+          npm run verify
 
       - name: 是否要发布（定时任务只在内容变了时发）
         id: decide
