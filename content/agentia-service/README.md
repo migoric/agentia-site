@@ -4,13 +4,13 @@
 
 [![ci](https://github.com/migoric/agentia-service/actions/workflows/ci.yml/badge.svg)](https://github.com/migoric/agentia-service/actions/workflows/ci.yml)
 ![node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
-![version](https://img.shields.io/badge/version-0.2.0-blue)
+![version](https://img.shields.io/badge/version-0.3.2-blue)
 ![status](https://img.shields.io/badge/status-0.x%20%C2%B7%20API%20may%20change-orange)
 
 ## 目录
 
 - [这是什么](#这是什么) · [要求](#要求) · [3 分钟跑起来](#3-分钟跑起来)
-- [端点](#端点) · [装一个 agent](#装一个-agent) · [配置](#配置) · [鉴权三档](#鉴权三档)
+- [端点](#端点) · [作为库使用](#作为库使用) · [装一个 agent](#装一个-agent) · [配置](#配置) · [鉴权三档](#鉴权三档)
 - [目录结构](#目录结构) · [部署](#部署) · [版本与发版](#版本与发版)
 - [开发](#开发) · [故障排查](#故障排查) · [相关文档](#相关文档) · [许可](#许可)
 
@@ -40,9 +40,12 @@
 ## 3 分钟跑起来
 
 ```bash
-npm install
+# 本仓不发布 npm 包（private），从源码跑：克隆后构建
+git clone git@github.com:migoric/agentia-service.git && cd agentia-service
+npm ci && npm run build
+
+# 内置示例提示词，零 key 也能跑通整条链路
 AGENTIA_MOCK=1 npm start -- --config service.example.json
-# 零 key 也能跑通整条链路（假 Anthropic 端点）
 ```
 
 ```bash
@@ -81,6 +84,36 @@ curl -s localhost:8080/a2a -H 'content-type: application/json' -d '{
 | `GET /admin/health` | 每个 agent 的在飞 / 挂起读数（要 admin 角色）；`/healthz` 只看默认 agent |
 
 协议细节（版本、状态映射、错误码、多轮与审批）见 **[docs/a2a.md](docs/a2a.md)**。
+
+## 作为库使用
+
+包同时是**可运行进程**和**可嵌入的库**，两条入口刻意分开：
+
+| 入口 | 用途 | 副作用 |
+|---|---|---|
+| `bin` → `dist/main.js`（`npm start` 或 `node dist/main.js`） | 起进程 | 读配置、监听端口、收信号 |
+| `exports` → `dist/index.js`（`import { assembleService }`） | 嵌进自己的进程 / 测试 | **无**：不监听、不读 env |
+
+`main` 若指向进程入口，`import` 就会在调用方进程里顺手起一个服务器 —— 端口被占、
+测试进程不退出都从这里来，所以两条路是分开的。
+
+```ts
+import { assembleService, loadConfig } from '@migor/agentia-service';
+
+const config = await loadConfig('./service.json');
+const svc = await assembleService({ config, mock: process.env.AGENTIA_MOCK === '1' });
+
+await svc.app.listen({ port: 8080, host: '0.0.0.0' });   // 端口自己决定
+
+// 停机顺序照 main.ts 抄，这串不能省：
+svc.markDraining();                                       // /readyz 立刻 503
+await new Promise((r) => setTimeout(r, 3_000));           // 等 LB 摘流量
+await svc.drain({ timeoutMs: 20_000 });                   // 引擎在飞请求收口
+await svc.close();                                        // Fastify → store → 假模型
+```
+
+`drain()` 等的是「当前 handler + 重载换下来的旧 runner」。只 `app.close()` 会让重载
+期间在飞的任务没人等，表现是重启后少几条任务、而日志写着排空成功。
 
 ## 装一个 agent
 
@@ -190,7 +223,7 @@ src/
 prompts/           report.md / billing.md / router.md（可热更）
 deploy/            Dockerfile、compose、容器内 service.json
 docs/              a2a.md（协议细节）、decisions.md（ADR + 验证记录）
-tests/             24 个文件 / 123 个用例，全部真端口 + 真 HTTP
+tests/             28 个文件 / 147 个用例，全部真端口 + 真 HTTP
 ```
 
 ## 部署
@@ -206,20 +239,26 @@ POSTGRES_PASSWORD=... AGENTIA_API_KEY=... ANTHROPIC_API_KEY=... \
 
 ## 版本与发版
 
-私有包，**不发 npm**。一次发版 = 版本号 + `CHANGELOG` + annotated tag + GitHub Release。
+发 npm：`@migor/agentia-service`（scoped 包靠 `publishConfig.access: "public"` 才对外可见，
+否则默认 restricted 会发布失败或发成一个别人装不到的私有包）。一次发版 = 版本号 +
+`CHANGELOG` + `npm publish` + annotated tag + GitHub Release。
 
 ```bash
 npm run bump minor        # 0.2.0 → 0.3.0，同时把 CHANGELOG 的 [Unreleased] 落成版本节
 # 补 CHANGELOG 正文
-npm run check             # typecheck + lint + 123 个用例 + build（CI 同口径）
+npm run check             # typecheck + lint + 147 个用例 + build（CI 同口径）
 git commit -am 'chore(release): 0.3.0'
 git tag -a v0.3.0 -F /tmp/tag-msg.txt    # 用 -F 文件，避免反引号被 shell 吃掉
 git push origin main v0.3.0
+npm publish --registry https://registry.npmjs.org/   # 本机默认 registry 是镜像，不收 publish
 gh release create v0.3.0 --notes-file /tmp/rel-0.3.0.md
 ```
 
-三条约定：
+四条约定：
 
+- **包形态由 `npm run version:check` 钉着**：`private` 必须缺席、`publishConfig.access`
+  必须是 `public`、`main`/`exports` 必须指向 `dist/index.js`（指向 `dist/main.js` 会让
+  `import` 起服务器）、`files` 必须含 `prompts`。四条任意一条破了，`npm run check` 直接红。
 - **`0.x` 语义**：minor 可以带破坏性变更，但必须在 CHANGELOG 里单列 `### 破坏性变更`。
   升 minor 不需要开 deprecation 周期；1.0 之后才按标准 semver。
 - **tag 必须 annotated**：`git tag -a`，消息写「这一版的判断」而不只是版本号 ——
@@ -236,7 +275,7 @@ CHANGELOG 最新节是否对得上。这三条错位的共同点是**发出去�
 ```bash
 npm run dev       # tsx watch，改文件即重启
 npm run check     # typecheck + lint + test + build（CI 口径，提交前跑这个）
-npm test          # 123 个用例，全部真端口 + 真 HTTP（数字由 tests/scoreboard.test.ts 现场复算守着）
+npm test          # 147 个用例，全部真端口 + 真 HTTP（数字由 tests/scoreboard.test.ts 现场复算守着）
 npm run lint:fix  # biome 自动修
 ```
 

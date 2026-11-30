@@ -188,7 +188,7 @@ function ecosystemPage({ t, layers }) {
       (l) => `          <tr>
             <td data-label="${esc(t.ecosystem.stateHead[0])}">${anchor(pagePath(t.prefix, l.id), l.id)}</td>
             <td class="mono" data-label="${esc(t.ecosystem.stateHead[1])}">v${esc(l.version)}</td>
-            <td data-label="${esc(t.ecosystem.stateHead[2])}">${l.private ? badge(t.labels.private, true) : anchor(l.npm, t.labels.npm)}</td>
+            <td data-label="${esc(t.ecosystem.stateHead[2])}">${l.private || !l.npm ? badge(t.labels.private, true) : anchor(l.npm, t.labels.npm)}</td>
             <td class="mono" data-label="${esc(t.ecosystem.stateHead[3])}">${esc(l.node)}</td>
           </tr>`,
     )
